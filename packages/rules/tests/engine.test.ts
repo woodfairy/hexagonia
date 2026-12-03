@@ -128,7 +128,11 @@ describe("rules engine", () => {
     expect(state.players[0]?.seatIndex).toBe(rolledStart.winnerSeatIndex);
     expect(state.eventLog[0]?.type).toBe("starting_player_rolled");
     expect(state.eventLog[0]?.byPlayerId).toBe(rolledStart.winnerPlayerId);
-    expect(state.eventLog[0]?.payload.summary).toBe(rolledStart.summary);
+    if (state.eventLog[0]?.type === "starting_player_rolled") {
+      expect(state.eventLog[0].payload.winnerPlayerId).toBe(rolledStart.winnerPlayerId);
+      expect(state.eventLog[0].payload.winnerSeatIndex).toBe(rolledStart.winnerSeatIndex);
+      expect(state.eventLog[0].payload.rounds).toEqual(rolledStart.rounds);
+    }
   });
 
   it("rerolls only the tied leaders when the starting-player roll is tied", () => {
@@ -212,7 +216,7 @@ describe("rules engine", () => {
   });
 
   it("generates the standard base-board topology", () => {
-    const board = generateBaseBoard("test-seed");
+    const board = generateBaseBoard("test-seed", createGameConfig());
 
     expect(board.tiles).toHaveLength(19);
     expect(board.vertices).toHaveLength(54);
@@ -225,7 +229,7 @@ describe("rules engine", () => {
   });
 
   it("uses the official variable-setup spiral for number tokens", () => {
-    const board = generateBaseBoard("official-layout-seed");
+    const board = generateBaseBoard("official-layout-seed", createGameConfig());
     const tokenOrders = createAllOfficialPlacementOrders(board.tiles).map((order) =>
       order
         .filter((tile) => tile.resource !== "desert")
@@ -242,8 +246,9 @@ describe("rules engine", () => {
   });
 
   it("keeps the beginner setup fixed across seeds", () => {
-    const firstBoard = generateBaseBoard("beginner-a", "beginner");
-    const secondBoard = generateBaseBoard("beginner-b", "beginner");
+    const beginnerConfig = createGameConfig({ setupMode: "beginner" });
+    const firstBoard = generateBaseBoard("beginner-a", beginnerConfig);
+    const secondBoard = generateBaseBoard("beginner-b", beginnerConfig);
 
     expect(
       firstBoard.tiles.map((tile) => ({
@@ -428,7 +433,7 @@ describe("rules engine", () => {
       players: createPlayers(["p1", "p2", "p3"], ["Alice", "Bob", "Cara"])
     });
 
-    const tile = state.board.tiles.find((entry) => entry.resource === "grain" && entry.token === 8 && !entry.robber)!;
+    const tile = state.board.tiles.find((entry) => entry.resource === "grain" && entry.token !== null && !entry.robber)!;
     const [firstVertexId, secondVertexId] = tile.vertexIds;
     const firstPlayer = state.players.find((entry) => entry.id === "p1")!;
     const secondPlayer = state.players.find((entry) => entry.id === "p2")!;
@@ -452,7 +457,7 @@ describe("rules engine", () => {
     state.setupState = null;
     state.turn = 1;
     state.currentPlayerIndex = state.players.findIndex((entry) => entry.id === "p1");
-    state.randomState = findRandomStateForTotal(8);
+    state.randomState = findRandomStateForTotal(tile.token!);
 
     const nextState = applyAction(state, "p1", { type: "roll_dice" });
     expect(nextState.players.find((entry) => entry.id === "p1")!.resources.grain).toBe(0);
@@ -542,7 +547,7 @@ describe("rules engine", () => {
 
     expect(option.targetPlayerIds).toEqual(expect.arrayContaining(["p2", "p3"]));
     expect(() => applyAction(state, "p1", { type: "move_robber", tileId: tile.id })).toThrow(
-      /Wähle den Spieler/
+      /robber_target_required/
     );
   });
 
@@ -675,8 +680,8 @@ describe("rules engine", () => {
 
     prepareTurnState(state, "p1", "turn_action", 5);
     const nextPlayer = state.players.find((player) => player.id === "p2")!;
-    nextPlayer.settlements = ["s1", "s2", "s3"];
-    nextPlayer.cities = ["c1", "c2", "c3"];
+    nextPlayer.settlements = state.board.vertices.slice(0, 3).map((v) => v.id);
+    nextPlayer.cities = state.board.vertices.slice(3, 6).map((v) => v.id);
     nextPlayer.developmentCards = [
       {
         id: "vp-1",
@@ -830,8 +835,8 @@ describe("rules engine", () => {
 
     prepareTurnState(state, "p1", "turn_action", 6);
     const player = state.players.find((entry) => entry.id === "p1")!;
-    player.settlements = ["s1", "s2", "s3"];
-    player.cities = ["c1", "c2", "c3"];
+    player.settlements = state.board.vertices.slice(0, 3).map((v) => v.id);
+    player.cities = state.board.vertices.slice(3, 6).map((v) => v.id);
     player.resources = {
       brick: 0,
       lumber: 0,

@@ -1,0 +1,124 @@
+{
+  "needs_review": false,
+  "cache_paths": [
+    "node_modules",
+    "packages/shared/node_modules",
+    "packages/rules/node_modules",
+    "apps/server/node_modules",
+    "apps/web/node_modules",
+    ".turbo"
+  ],
+  "snapshot_exclude": [
+    "references/seafarers/rendered/**"
+  ],
+  "fast_gate": [
+    "backend-typecheck"
+  ],
+  "profiles": {
+    "backend-typecheck": {
+      "description": "Build and typecheck @hexagonia/shared, @hexagonia/rules, and @hexagonia/server.",
+      "cost": "fast",
+      "resources": ["cpu"],
+      "setup": [
+        ["corepack", "pnpm", "install", "--frozen-lockfile", "--prefer-offline"]
+      ],
+      "commands": [
+        ["corepack", "pnpm", "--filter", "@hexagonia/shared", "--filter", "@hexagonia/rules", "run", "build"],
+        ["corepack", "pnpm", "--filter", "@hexagonia/shared", "--filter", "@hexagonia/rules", "--filter", "@hexagonia/server", "run", "typecheck"]
+      ]
+    },
+    "typecheck": {
+      "description": "Build shared/rules libs and typecheck entire workspace including web.",
+      "cost": "fast",
+      "resources": ["cpu"],
+      "setup": [
+        ["corepack", "pnpm", "install", "--frozen-lockfile", "--prefer-offline"]
+      ],
+      "commands": [
+        ["corepack", "pnpm", "--filter", "@hexagonia/shared", "--filter", "@hexagonia/rules", "run", "build"],
+        ["corepack", "pnpm", "-r", "run", "typecheck"]
+      ]
+    },
+    "rules-test": {
+      "description": "Run @hexagonia/rules vitest suite (supports --filter).",
+      "cost": "fast",
+      "allow_filters": true,
+      "resources": ["cpu"],
+      "setup": [
+        ["corepack", "pnpm", "install", "--frozen-lockfile", "--prefer-offline"],
+        ["corepack", "pnpm", "--filter", "@hexagonia/shared", "--filter", "@hexagonia/rules", "run", "build"]
+      ],
+      "commands": [
+        ["corepack", "pnpm", "--filter", "@hexagonia/rules", "exec", "vitest", "run"]
+      ]
+    },
+    "server-test": {
+      "description": "Run @hexagonia/server automated tests (supports --filter).",
+      "cost": "fast",
+      "allow_filters": true,
+      "resources": ["cpu"],
+      "setup": [
+        ["corepack", "pnpm", "install", "--frozen-lockfile", "--prefer-offline"],
+        ["corepack", "pnpm", "--filter", "@hexagonia/shared", "--filter", "@hexagonia/rules", "run", "build"]
+      ],
+      "commands": [
+        ["corepack", "pnpm", "--filter", "@hexagonia/server", "run", "test:unit"]
+      ]
+    },
+    "web-build": {
+      "description": "Build @hexagonia/web production bundle.",
+      "cost": "normal",
+      "resources": ["cpu"],
+      "setup": [
+        ["corepack", "pnpm", "install", "--frozen-lockfile", "--prefer-offline"],
+        ["corepack", "pnpm", "--filter", "@hexagonia/shared", "--filter", "@hexagonia/rules", "run", "build"]
+      ],
+      "commands": [
+        ["corepack", "pnpm", "--filter", "@hexagonia/web", "run", "build"]
+      ]
+    },
+    "full": {
+      "description": "Full workspace build, typecheck, and test suite.",
+      "cost": "normal",
+      "resources": ["cpu"],
+      "setup": [
+        ["corepack", "pnpm", "install", "--frozen-lockfile", "--prefer-offline"]
+      ],
+      "commands": [
+        ["corepack", "pnpm", "-r", "run", "build"],
+        ["corepack", "pnpm", "-r", "run", "typecheck"],
+        ["corepack", "pnpm", "-r", "run", "test"]
+      ]
+    }
+  },
+  "selection": {
+    "full": ["full"],
+    "fallback": {
+      "fast": ["backend-typecheck"],
+      "targeted": ["backend-typecheck", "rules-test"],
+      "full": ["full"]
+    },
+    "rules": [
+      {
+        "paths": ["packages/shared/**"],
+        "fast": ["backend-typecheck"],
+        "targeted": ["backend-typecheck", "rules-test", "server-test"]
+      },
+      {
+        "paths": ["packages/rules/**"],
+        "fast": ["rules-test"],
+        "targeted": ["backend-typecheck", "rules-test"]
+      },
+      {
+        "paths": ["apps/server/**"],
+        "fast": ["backend-typecheck", "server-test"],
+        "targeted": ["backend-typecheck", "server-test"]
+      },
+      {
+        "paths": ["apps/web/**", "assets/**"],
+        "fast": ["typecheck"],
+        "targeted": ["typecheck", "web-build"]
+      }
+    ]
+  }
+}
