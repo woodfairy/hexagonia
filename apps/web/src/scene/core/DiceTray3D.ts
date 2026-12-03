@@ -285,6 +285,8 @@ export class DiceTray3D {
   private currentDice: [number, number] | null = null;
   private visible = false;
   private visibilityBlend = 0;
+  private mobileVisibilityBlend = 0;
+  private mobileHoldSec = 0;
   private rolling = false;
   private rollElapsed = 0;
   private rollSeed = 17;
@@ -482,6 +484,7 @@ export class DiceTray3D {
   public setDice(dice: [number, number] | null): void {
     if (!dice) {
       this.visible = false;
+      this.mobileHoldSec = 0;
       this.currentDice = null;
       return;
     }
@@ -529,6 +532,7 @@ export class DiceTray3D {
   public triggerRoll(dice: [number, number]): void {
     this.currentDice = [dice[0], dice[1]];
     this.visible = true;
+    this.mobileHoldSec = ROLL_DURATION_SEC + 1.55;
     if (this.reducedMotion) {
       this.rolling = false;
       this.snapToDice(dice);
@@ -585,11 +589,24 @@ export class DiceTray3D {
   public update(deltaSec: number): void {
     const dt = Math.min(0.05, Math.max(0.0001, deltaSec));
 
+    if (this.mobileHoldSec > 0) {
+      this.mobileHoldSec = Math.max(0, this.mobileHoldSec - dt);
+    }
+
     const targetBlend = this.visible ? 1 : 0;
     const blendRate = this.visible ? 9.0 : 6.5;
     this.visibilityBlend += (targetBlend - this.visibilityBlend) * (1 - Math.exp(-blendRate * dt));
     if (Math.abs(this.visibilityBlend - targetBlend) < 0.002) {
       this.visibilityBlend = targetBlend;
+    }
+
+    const mobileActive = this.visible && (this.rolling || this.mobileHoldSec > 0);
+    const mobileTarget = mobileActive ? 1 : 0;
+    const mobileRate = mobileActive ? 10.0 : 7.0;
+    this.mobileVisibilityBlend +=
+      (mobileTarget - this.mobileVisibilityBlend) * (1 - Math.exp(-mobileRate * dt));
+    if (Math.abs(this.mobileVisibilityBlend - mobileTarget) < 0.002) {
+      this.mobileVisibilityBlend = mobileTarget;
     }
 
     // Subtle elastic spring scale for the wooden tray appearance
@@ -665,13 +682,26 @@ export class DiceTray3D {
   }
 
   public render(renderer: THREE.WebGLRenderer, cssWidth: number, cssHeight: number): void {
-    if (this.visibilityBlend <= 0.01 || cssWidth < 160 || cssHeight < 160) {
+    const isCompactViewport = cssWidth < 900 || cssHeight < 540;
+    const activeBlend = isCompactViewport ? this.mobileVisibilityBlend : this.visibilityBlend;
+    if (activeBlend <= 0.01 || cssWidth < 160 || cssHeight < 160) {
       return;
     }
 
-    const insetSize = Math.round(clamp(Math.min(cssWidth, cssHeight) * 0.22, 118, 178));
-    const marginRight = cssWidth < 640 ? 12 : 22;
-    const marginBottom = cssWidth < 640 ? 96 : 112;
+    const prevScale = this.trayRoot.scale.x;
+    const prevPosY = this.trayRoot.position.y;
+    if (isCompactViewport) {
+      const s = Math.max(0.001, activeBlend);
+      const overshoot = activeBlend < 0.99 && this.mobileHoldSec > 0
+        ? 1 + Math.sin(activeBlend * Math.PI) * 0.05
+        : 1;
+      this.trayRoot.scale.setScalar(s * overshoot);
+      this.trayRoot.position.y = (1 - activeBlend) * -0.45;
+    }
+
+    const insetSize = Math.round(clamp(Math.min(cssWidth, cssHeight) * 0.22, 114, 178));
+    const marginRight = cssWidth < 640 || cssHeight < 540 ? 12 : 22;
+    const marginBottom = cssHeight < 540 ? 64 : 112;
     const vx = Math.max(0, cssWidth - insetSize - marginRight);
     const vy = Math.max(0, marginBottom);
 
@@ -686,6 +716,11 @@ export class DiceTray3D {
     renderer.setScissor(vx, vy, insetSize, insetSize);
     renderer.clearDepth();
     renderer.render(this.trayScene, this.trayCamera);
+
+    if (isCompactViewport) {
+      this.trayRoot.scale.setScalar(prevScale);
+      this.trayRoot.position.y = prevPosY;
+    }
 
     renderer.setViewport(this.savedViewport);
     renderer.setScissor(this.savedScissor);

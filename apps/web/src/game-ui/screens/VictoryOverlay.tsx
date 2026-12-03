@@ -128,7 +128,7 @@ export function VictoryOverlay({ snapshot, onReturnToHarbor }: VictoryOverlayPro
           ) : null}
 
           {isViewerWinner ? (
-            <span className="hex-pill hex-pill-brass" style={{ color: "var(--ink-primary)", background: "rgba(242, 200, 107, 0.45)" }}>
+            <span className="hex-pill hex-pill-brass" style={{ color: "var(--ink-primary)", background: "rgba(var(--wada-ocher-rgb), 0.42)" }}>
               {t("victory.youWon")}
             </span>
           ) : null}

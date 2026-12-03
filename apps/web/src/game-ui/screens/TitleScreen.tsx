@@ -23,6 +23,7 @@ import { setShowcaseMode } from "../../state/hudStore";
 import { clearSessionError, sessionStore, signIn, signUp } from "../../state/sessionStore";
 import { settingsStore, toggleMute } from "../../state/settingsStore";
 import { useStore } from "../../state/store";
+import { useMediaQuery } from "../useMediaQuery";
 import "../styles/screens.css";
 
 type AuthMode = "signIn" | "signUp";
@@ -32,6 +33,7 @@ export function TitleScreen(): JSX.Element {
   const loading = useStore(sessionStore, (state) => state.loading);
   const sessionError = useStore(sessionStore, (state) => state.error);
   const muted = useStore(settingsStore, (state) => state.muted);
+  const isCompactTitle = useMediaQuery("(max-width: 719px), (max-height: 500px)");
 
   const [mode, setMode] = useState<AuthMode>("signIn");
   const [username, setUsername] = useState("");
@@ -119,7 +121,7 @@ export function TitleScreen(): JSX.Element {
   return (
     <div className="hex-screen-layer hex-title-screen">
       <div className="hex-title-utility">
-        <MusicPlayerPill />
+        <MusicPlayerPill compact={isCompactTitle} />
 
         <button
           type="button"
@@ -148,9 +150,11 @@ export function TitleScreen(): JSX.Element {
           type="button"
           className="hex-btn-wood hex-interactive"
           onClick={handleShowcase}
+          aria-label="3D Showcase"
+          title="3D Showcase"
         >
           <CameraIcon size={16} />
-          <span>3D Showcase</span>
+          <span className="hex-hide-mobile">3D Showcase</span>
         </button>
       </div>
 

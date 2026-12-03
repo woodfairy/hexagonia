@@ -338,8 +338,8 @@ export function CodexModal({ onClose, initialScenarioId }: CodexModalProps): JSX
                   style={{
                     padding: "9px 12px",
                     borderRadius: "var(--radius-sm)",
-                    background: "rgba(217, 164, 65, 0.2)",
-                    border: "1px solid rgba(158, 110, 32, 0.36)",
+                    background: "rgba(var(--wada-ocher-rgb), 0.22)",
+                    border: "1px solid rgba(var(--wada-sienna-rgb), 0.42)",
                     fontSize: 13,
                     fontWeight: 700,
                     color: "var(--ink-primary)"

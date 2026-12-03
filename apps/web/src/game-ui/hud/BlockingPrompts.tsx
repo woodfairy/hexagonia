@@ -294,8 +294,9 @@ export function BlockingPrompts({ snapshot }: BlockingPromptsProps): ReactElemen
     }
     const vw = typeof window !== "undefined" ? window.innerWidth : 1024;
     const vh = typeof window !== "undefined" ? window.innerHeight : 768;
-    const left = Math.max(128, Math.min(vw - 128, coastalPrompt.screenX));
-    const top = Math.max(120, Math.min(vh - 40, coastalPrompt.screenY - 12));
+    const bottomSafeMargin = vw <= 820 ? 124 : 48;
+    const left = Math.max(124, Math.min(vw - 124, coastalPrompt.screenX));
+    const top = Math.max(128, Math.min(vh - bottomSafeMargin, coastalPrompt.screenY - 12));
     return { left, top };
   })();
 

@@ -444,8 +444,8 @@ export class SceneEngine {
         depthWrite: false
       })
     );
-    this.vertexColliderGeo = this.trackSharedGeo(new THREE.SphereGeometry(0.42, 10, 8));
-    this.edgeColliderGeo = this.trackSharedGeo(new THREE.BoxGeometry(1, 0.44, 0.48));
+    this.vertexColliderGeo = this.trackSharedGeo(new THREE.SphereGeometry(0.50, 10, 8));
+    this.edgeColliderGeo = this.trackSharedGeo(new THREE.BoxGeometry(1, 0.50, 0.56));
     this.tileColliderGeo = this.trackSharedGeo(createHexColliderGeometry(HEX_RADIUS * 0.94));
     this.pirateCoveColliderGeo = this.trackSharedGeo(new THREE.SphereGeometry(1.18, 12, 10));
     this.tileRingGeo = this.trackSharedGeo(createHexHighlightRingGeometry(HEX_RADIUS * 0.93, 0.13));
@@ -516,8 +516,9 @@ export class SceneEngine {
       return;
     }
     const tracked = this.activePointers.get(ev.pointerId);
+    const tapSlopPx = ev.pointerType === "touch" ? 12 : 6;
     if (tracked && !this.gestureDragged) {
-      if (Math.hypot(ev.clientX - tracked.startX, ev.clientY - tracked.startY) >= 6) {
+      if (Math.hypot(ev.clientX - tracked.startX, ev.clientY - tracked.startY) >= tapSlopPx) {
         this.gestureDragged = true;
       }
     }
@@ -547,12 +548,13 @@ export class SceneEngine {
     const tracked = this.activePointers.get(ev.pointerId);
     this.activePointers.delete(ev.pointerId);
 
+    const tapSlopPx = ev.pointerType === "touch" ? 12 : 6;
     const wasCleanPrimaryTap =
       tracked !== undefined &&
       this.primaryPointerId === ev.pointerId &&
       !this.gestureDragged &&
       this.activePointers.size === 0 &&
-      Math.hypot(ev.clientX - tracked.startX, ev.clientY - tracked.startY) < 6;
+      Math.hypot(ev.clientX - tracked.startX, ev.clientY - tracked.startY) < tapSlopPx;
 
     if (this.activePointers.size === 0) {
       this.primaryPointerId = null;

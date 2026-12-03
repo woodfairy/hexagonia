@@ -105,24 +105,39 @@ class BrowserSession {
   }
 
   async launch(url) {
-    this.chrome = spawn(
-      this.chromeBin,
-      [
-        "--headless=new",
-        "--no-sandbox",
-        "--disable-dev-shm-usage",
-        "--enable-webgl",
-        "--ignore-gpu-blocklist",
-        "--use-gl=angle",
-        "--use-angle=metal",
-        `--user-data-dir=${this.profileDir}`,
-        "--window-size=1280,800",
-        `--remote-debugging-port=${this.port}`,
-        "about:blank"
-      ],
-      { stdio: "ignore" }
-    );
-    await waitForHttp(`http://127.0.0.1:${this.port}/json/list`, 15_000);
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (attempt > 0) {
+        try {
+          this.chrome?.kill("SIGTERM");
+        } catch {}
+        await sleep(250);
+        this.port = await getFreePort();
+        this.profileDir = `${this.profileDir}-r${attempt}`;
+      }
+      this.chrome = spawn(
+        this.chromeBin,
+        [
+          "--headless=new",
+          "--no-sandbox",
+          "--disable-dev-shm-usage",
+          "--enable-webgl",
+          "--ignore-gpu-blocklist",
+          "--use-gl=angle",
+          "--use-angle=metal",
+          `--user-data-dir=${this.profileDir}`,
+          "--window-size=1280,800",
+          `--remote-debugging-port=${this.port}`,
+          "about:blank"
+        ],
+        { stdio: "ignore" }
+      );
+      try {
+        await waitForHttp(`http://127.0.0.1:${this.port}/json/list`, 20_000);
+        break;
+      } catch (err) {
+        if (attempt === 1) throw err;
+      }
+    }
     await sleep(300);
     const targets = await (await fetch(`http://127.0.0.1:${this.port}/json/list`)).json();
     const pageTarget = targets.find((t) => t.type === "page");
@@ -160,7 +175,7 @@ class BrowserSession {
       mobile: false
     });
     await this.send("Page.navigate", { url });
-    await this.waitForJs(`!!document.querySelector('form')`, 15_000);
+    await this.waitForJs(`!!document.querySelector('form input:not([disabled])')`, 15_000);
   }
 
   async send(method, params = {}) {
@@ -380,11 +395,12 @@ try {
   // 1. Register all 3 real users via the real TitleScreen UI against PostgreSQL 16
   for (let i = 0; i < 3; i += 1) {
     const s = sessions[i];
+    await s.waitForJs(`!!document.querySelector('form input:not([disabled])')`, 10_000);
     await s.evalJs(`(() => {
       const tabs = [...document.querySelectorAll('[role="tab"]')];
       tabs[1]?.click();
     })()`);
-    await sleep(150);
+    await s.waitForJs(`document.querySelectorAll('[role="tab"]')[1]?.getAttribute('aria-selected') === 'true'`, 5_000);
     await s.evalJs(`(() => {
       const inputs = [...document.querySelectorAll('form input')];
       const setVal = (el, val) => {
@@ -394,9 +410,10 @@ try {
       };
       setVal(inputs[0], ${JSON.stringify(playerNames[i])});
       setVal(inputs[1], 'Password1234!');
-      document.querySelector('form button[type="submit"]')?.click();
     })()`);
-    await s.waitForJs(`!!document.querySelector('.hex-harbor-create-cta, .hex-harbor-panel')`, 12_000);
+    await s.waitForJs(`!!document.querySelector('form button[type="submit"]:not([disabled])')`, 5_000);
+    await s.evalJs(`document.querySelector('form button[type="submit"]')?.click()`);
+    await s.waitForJs(`!!document.querySelector('.hex-harbor-create-cta, .hex-harbor-panel')`, 15_000);
   }
   console.log("[multi-e2e] 3 real browsers registered & authenticated in HarborLobby");
 
@@ -432,8 +449,14 @@ try {
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
       setter.call(input, ${JSON.stringify(roomCode)});
       input.dispatchEvent(new Event('input', { bubbles: true }));
-      input.closest('form')?.querySelector('button[type="submit"]')?.click();
     })()`);
+    await sessions[idx].waitForJs(
+      `!!document.querySelector('.hex-harbor-join-row button[type="submit"]:not([disabled]), .hex-harbor-panel form button[type="submit"]:not([disabled])')`,
+      5_000
+    );
+    await sessions[idx].evalJs(
+      `document.querySelector('.hex-harbor-join-row button[type="submit"], .hex-harbor-panel form button[type="submit"]')?.click()`
+    );
     await sessions[idx].waitForJs(`!!document.querySelector('.hex-chart-code-value')`, 10_000);
   }
   await sleep(600);
@@ -517,8 +540,12 @@ try {
 
   // Verify ALL 3 browsers automatically reconnect their WebSockets and hydrate version + resources!
   for (const s of sessions) {
-    await s.waitForJs(`document.body.innerText.includes('4') && !document.querySelector('.hex-conn-pill')`, 15_000);
+    await s.waitForJs(
+      `/(?:Turn|Zug)\\s+4\\b/.test(document.querySelector('.hex-crest-turn')?.textContent || '') && !!document.querySelector('.hex-dice-pill') && !document.querySelector('.hex-conn-pill')`,
+      15_000
+    );
   }
+  await sessions[0].waitForJs(`!!document.querySelector('.hex-primary-medallion.is-end-turn')`, 5_000);
   await sessions[0].capture("multi-04-reconnected.png");
   console.log("[multi-e2e] All 3 browsers auto-reconnected over WebSocket cleanly after server restart!");
 
@@ -583,9 +610,9 @@ try {
   await new Promise((resolve) => backendProc.once("exit", resolve));
   backendProc = await spawnBackend();
   for (const s of sessions) {
-    await s.waitForJs(`!document.querySelector('.hex-conn-pill')`, 15_000);
+    await s.waitForJs(`!document.querySelector('.hex-dice-pill') && !document.querySelector('.hex-conn-pill')`, 15_000);
   }
-  await sleep(600);
+  await sessions[0].waitForJs(`!!document.querySelector('.hex-primary-medallion.is-roll')`, 5_000);
 
   // Player 1 clicks the Roll Dice primary medallion (or presses Space) -> rolls a 7!
   await sessions[0].evalJs(`(() => {

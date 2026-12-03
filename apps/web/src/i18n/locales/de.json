@@ -148,6 +148,10 @@
     "friendlyRobberHint": "Räuber und Seeräuber verschonen Spieler mit höchstens 2 sichtbaren Siegpunkten.",
     "newWorldSetup": "Eigener Weltaufbau",
     "newWorldSetupHint": "Alle Spieler gestalten Landschaften, Zahlenchips und Häfen vor dem Start gemeinsam.",
+    "changeScenario": "Ändern",
+    "viewRules": "Details",
+    "hostControlsHint": "Nur der Gastgeber kann Szenario und Spielregeln anpassen.",
+    "quickMenu": "Menü",
     "playerColor": "Farbe",
     "colors": {
       "red": "Rot",
@@ -483,6 +487,19 @@
     "convertWarship": "Kriegsschiff rüsten",
     "selectTarget": "Ziel wählen",
     "confirm": "Ausführen"
+  },
+  "actionsShort": {
+    "rollDice": "Würfeln",
+    "endTurn": "Zug Ende",
+    "buildRoad": "Weg",
+    "buildShip": "Schiff",
+    "moveShip": "Segeln",
+    "buildSettlement": "Siedlung",
+    "buildCity": "Stadt",
+    "buyDevCard": "Karte",
+    "trade": "Handel",
+    "placePortToken": "Hafen",
+    "attackFortress": "Angriff"
   },
   "prompts": {
     "gold": {

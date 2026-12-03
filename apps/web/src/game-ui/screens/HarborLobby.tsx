@@ -31,6 +31,7 @@ import {
 import { sessionStore, signOut } from "../../state/sessionStore";
 import { settingsStore, toggleMute } from "../../state/settingsStore";
 import { useStore } from "../../state/store";
+import { useMediaQuery } from "../useMediaQuery";
 import "../styles/screens.css";
 
 export interface HarborLobbyProps {
@@ -50,6 +51,7 @@ export function HarborLobby({ onEnterMatch }: HarborLobbyProps): JSX.Element {
   const busy = useStore(roomStore, (state) => state.busy);
   const roomError = useStore(roomStore, (state) => state.error);
   const muted = useStore(settingsStore, (state) => state.muted);
+  const isCompactLobby = useMediaQuery("(max-width: 820px), (max-height: 500px)");
 
   const [joinCode, setJoinCode] = useState("");
   const [creating, setCreating] = useState(false);
@@ -124,8 +126,8 @@ export function HarborLobby({ onEnterMatch }: HarborLobbyProps): JSX.Element {
 
   return (
     <div className="hex-screen-layer">
-      <header className="hex-wood-panel hex-top-bar hex-interactive">
-        <div className="hex-top-bar-group">
+      <header className="hex-wood-panel hex-top-bar hex-lobby-topbar hex-interactive">
+        <div className="hex-top-bar-group hex-top-bar-left">
           <div className="hex-brand-crest">
             <span className="hex-brand-crest-icon" aria-hidden="true">
               <CompassIcon size={18} />
@@ -134,7 +136,7 @@ export function HarborLobby({ onEnterMatch }: HarborLobbyProps): JSX.Element {
           </div>
 
           {user ? (
-            <div className="hex-captain-badge">
+            <div className="hex-captain-badge hex-hide-mobile-flex">
               <span>{user.username}</span>
               {user.role === "admin" ? (
                 <ShieldIcon size={14} title={t("nav.admin")} />
@@ -143,12 +145,12 @@ export function HarborLobby({ onEnterMatch }: HarborLobbyProps): JSX.Element {
           ) : null}
         </div>
 
-        <nav className="hex-top-bar-group" aria-label={t("nav.lobby")}>
-          <MusicPlayerPill />
+        <nav className="hex-top-bar-group hex-top-bar-right" aria-label={t("nav.lobby")}>
+          <MusicPlayerPill compact={isCompactLobby} />
 
           <button
             type="button"
-            className="hex-icon-btn"
+            className="hex-icon-btn hex-hide-mobile-flex"
             onClick={() => {
               toggleMute();
               playSfx("ui_click");
@@ -161,11 +163,13 @@ export function HarborLobby({ onEnterMatch }: HarborLobbyProps): JSX.Element {
 
           <button
             type="button"
-            className="hex-btn-wood"
+            className="hex-btn-wood hex-topbar-nav-btn"
             onClick={() => {
               playSfx("ui_click");
               setOpenPanel("codex");
             }}
+            aria-label={t("nav.codex")}
+            title={t("nav.codex")}
           >
             <BookIcon size={16} />
             <span className="hex-hide-mobile">{t("nav.codex")}</span>
@@ -173,11 +177,13 @@ export function HarborLobby({ onEnterMatch }: HarborLobbyProps): JSX.Element {
 
           <button
             type="button"
-            className="hex-btn-wood"
+            className="hex-btn-wood hex-topbar-nav-btn"
             onClick={() => {
               playSfx("ui_click");
               setOpenPanel("settings");
             }}
+            aria-label={t("nav.settings")}
+            title={t("nav.settings")}
           >
             <SettingsIcon size={16} />
             <span className="hex-hide-mobile">{t("nav.settings")}</span>
@@ -186,11 +192,13 @@ export function HarborLobby({ onEnterMatch }: HarborLobbyProps): JSX.Element {
           {user?.role === "admin" ? (
             <button
               type="button"
-              className="hex-btn-wood"
+              className="hex-btn-wood hex-topbar-nav-btn"
               onClick={() => {
                 playSfx("ui_click");
                 setOpenPanel("admin");
               }}
+              aria-label={t("nav.admin")}
+              title={t("nav.admin")}
             >
               <ShieldIcon size={16} />
               <span className="hex-hide-mobile">{t("nav.admin")}</span>
@@ -199,7 +207,7 @@ export function HarborLobby({ onEnterMatch }: HarborLobbyProps): JSX.Element {
 
           <button
             type="button"
-            className="hex-btn-wood"
+            className="hex-btn-wood hex-topbar-nav-btn hex-hide-mobile-flex"
             onClick={() => {
               playSfx("ui_click");
               setShowcaseMode(true);
@@ -212,7 +220,7 @@ export function HarborLobby({ onEnterMatch }: HarborLobbyProps): JSX.Element {
 
           <button
             type="button"
-            className="hex-btn-wood"
+            className="hex-btn-wood hex-topbar-nav-btn"
             onClick={() => void handleSignOut()}
             aria-label={t("nav.signOut")}
             title={t("nav.signOut")}
@@ -226,13 +234,21 @@ export function HarborLobby({ onEnterMatch }: HarborLobbyProps): JSX.Element {
       <main className="hex-harbor-body">
         <section className="hex-wood-panel hex-harbor-panel hex-interactive" aria-label={t("lobby.title")}>
           <div className="hex-harbor-header">
-            <div>
-              <h1 className="hex-harbor-title">{t("lobby.title")}</h1>
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div className="hex-harbor-title-row">
+                <h1 className="hex-harbor-title">{t("lobby.title")}</h1>
+                {user ? (
+                  <span className="hex-captain-badge hex-show-mobile-inline">
+                    <span>{user.username}</span>
+                    {user.role === "admin" ? <ShieldIcon size={13} /> : null}
+                  </span>
+                ) : null}
+              </div>
               <p className="hex-harbor-subtitle">{t("lobby.subtitle")}</p>
             </div>
             <button
               type="button"
-              className="hex-btn-parchment"
+              className="hex-btn-parchment hex-hide-mobile-flex"
               onClick={() => {
                 playSfx("ui_click");
                 setOpenPanel("codex");

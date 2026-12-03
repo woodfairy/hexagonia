@@ -303,6 +303,17 @@ const server = http.createServer(async (req, res) => {
     broadcastWs({ type: "room.state", room: currentRoom });
     return sendJson(200, { room: currentRoom });
   }
+  if (pathname === `/api/rooms/${currentRoom.id}/ready` && req.method === "POST") {
+    const body = await readJson();
+    currentRoom = {
+      ...currentRoom,
+      seats: currentRoom.seats.map((seat) =>
+        seat.userId === demoUser.id ? { ...seat, ready: Boolean(body.ready) } : seat
+      )
+    };
+    broadcastWs({ type: "room.state", room: currentRoom });
+    return sendJson(200, { room: currentRoom });
+  }
   if (pathname === `/api/rooms/${currentRoom.id}/start` && req.method === "POST") {
     currentRoom = { ...currentRoom, status: "in_match", matchId: matchState.matchId };
     broadcastWs({ type: "room.state", room: currentRoom });
@@ -539,14 +550,148 @@ try {
   await sleep(1400);
   await capture("e2e-02-lobby-desktop.png");
 
-  // 3. Enter Room -> Chart Table Room Staging with live 3D scenario preview
-  const enterLabel = await cdp.evalJs(`(() => {
-    const enterBtn = document.querySelector('.hex-room-card-cta') || document.querySelector('.hex-harbor-create-cta');
-    enterBtn?.click();
-    return enterBtn?.textContent?.trim() ?? null;
+  // 2b. Mobile Lobby (390x844) + Joined Guest Room Ready Button Verification
+  await setViewport(390, 844, true);
+  await cdp.evalJs(`(() => {
+    document.documentElement.style.setProperty('--safe-top', '47px');
+    document.documentElement.style.setProperty('--safe-bottom', '34px');
+    document.documentElement.style.setProperty('--safe-left', '0px');
+    document.documentElement.style.setProperty('--safe-right', '0px');
   })()`);
-  console.log("CLICKED_ENTER_ROOM:", enterLabel);
-  await sleep(1800);
+  await sleep(500);
+  const mobileLobbyCheck = await cdp.evalJs(`(() => {
+    const topBar = document.querySelector('.hex-top-bar');
+    const r = topBar?.getBoundingClientRect();
+    return {
+      overflow: document.documentElement.scrollWidth > window.innerWidth + 2,
+      topBarHeight: r?.height ?? 0
+    };
+  })()`);
+  if (mobileLobbyCheck.overflow || mobileLobbyCheck.topBarHeight > 58) {
+    throw new Error(`Mobile HarborLobby layout check failed: ${JSON.stringify(mobileLobbyCheck)}`);
+  }
+  await capture("e2e-19-lobby-mobile-390.png");
+
+  // Simulate joining someone else's room (guest u1 not yet ready!)
+  currentRoom = {
+    ...currentRoom,
+    ownerUserId: "u2",
+    seats: currentRoom.seats.map((seat) =>
+      seat.userId === "u1" ? { ...seat, ready: false } : seat
+    )
+  };
+  await cdp.evalJs(`(document.querySelector('.hex-room-card-cta') || document.querySelector('.hex-harbor-create-cta'))?.click()`);
+  await sleep(1100);
+  await capture("e2e-20-room-guest-mobile-390.png");
+
+  const guestReadyBefore = await cdp.evalJs(`(() => {
+    const readyBtn = document.querySelector('.hex-room-ready-btn');
+    if (!readyBtn) return null;
+    const r = readyBtn.getBoundingClientRect();
+    const cx = r.left + r.width / 2;
+    const cy = r.top + r.height / 2;
+    const hit = document.elementFromPoint(cx, cy);
+    const hitMatches = !!hit && (hit === readyBtn || readyBtn.contains(hit));
+    if (hitMatches) readyBtn.click();
+    return {
+      text: readyBtn.textContent?.trim(),
+      left: r.left,
+      right: r.right,
+      top: r.top,
+      bottom: r.bottom,
+      height: r.height,
+      hitMatches,
+      overflow: document.documentElement.scrollWidth > window.innerWidth + 2
+    };
+  })()`);
+  if (
+    !guestReadyBefore ||
+    !guestReadyBefore.hitMatches ||
+    guestReadyBefore.top < 0 ||
+    guestReadyBefore.bottom > 844 ||
+    guestReadyBefore.left < 0 ||
+    guestReadyBefore.right > 390.5 ||
+    guestReadyBefore.height < 40 ||
+    guestReadyBefore.overflow
+  ) {
+    throw new Error(`Mobile Guest Room Ready CTA unreachable or clipped: ${JSON.stringify(guestReadyBefore)}`);
+  }
+  await sleep(450);
+  if (!currentRoom.seats.find((s) => s.userId === "u1")?.ready) {
+    throw new Error("Clicking mobile Ready button did not mark joined guest seat ready!");
+  }
+
+  // Switch to Scenario & Rules tab on mobile and confirm scrollability + sticky Ready button remains visible!
+  const configTabCheck = await cdp.evalJs(`(() => {
+    const tabs = [...document.querySelectorAll('.hex-room-mobile-tab')];
+    tabs[1]?.click();
+    return tabs.length;
+  })()`);
+  await sleep(400);
+  const mobileConfigScrollCheck = await cdp.evalJs(`(() => {
+    const body = document.querySelector('.hex-room-mobile-body');
+    const readyBtn = document.querySelector('.hex-room-ready-btn');
+    if (body) body.scrollTop = 180;
+    const r = readyBtn?.getBoundingClientRect();
+    return {
+      tabs: ${configTabCheck},
+      pointerEvents: body ? getComputedStyle(body).pointerEvents : null,
+      scrolled: (body?.scrollTop ?? 0) > 50,
+      readyBottom: r?.bottom ?? 9999,
+      readyVisible: !!r && r.top > 0 && r.bottom <= 844
+    };
+  })()`);
+  if (
+    mobileConfigScrollCheck.tabs !== 2 ||
+    mobileConfigScrollCheck.pointerEvents !== "auto" ||
+    !mobileConfigScrollCheck.scrolled ||
+    !mobileConfigScrollCheck.readyVisible
+  ) {
+    throw new Error(`Mobile Room Config tab scroll/sticky check failed: ${JSON.stringify(mobileConfigScrollCheck)}`);
+  }
+  await capture("e2e-21-room-config-mobile-390.png");
+
+  // Verify ChartTableRoom in 844x390 mobile landscape: single-row top bar, >=155px scrollable body, visible Ready CTA!
+  await cdp.evalJs(`document.querySelectorAll('.hex-room-mobile-tab')[0]?.click()`);
+  await setViewport(844, 390, true);
+  await cdp.evalJs(`(() => {
+    document.documentElement.style.setProperty('--safe-top', '0px');
+    document.documentElement.style.setProperty('--safe-bottom', '21px');
+    document.documentElement.style.setProperty('--safe-left', '44px');
+    document.documentElement.style.setProperty('--safe-right', '44px');
+  })()`);
+  await sleep(600);
+  await capture("e2e-23-room-landscape-844x390.png");
+  const landscapeRoomCheck = await cdp.evalJs(`(() => {
+    const topBar = document.querySelector('.hex-top-bar')?.getBoundingClientRect();
+    const body = document.querySelector('.hex-room-mobile-body')?.getBoundingClientRect();
+    const ready = document.querySelector('.hex-room-ready-btn')?.getBoundingClientRect();
+    return {
+      topBarHeight: topBar?.height ?? 999,
+      bodyHeight: body?.height ?? 0,
+      readyVisible: !!ready && ready.top >= 0 && ready.bottom <= 390.5 && ready.right <= 844.5,
+      overflow: document.documentElement.scrollWidth > window.innerWidth + 2
+    };
+  })()`);
+  if (
+    landscapeRoomCheck.topBarHeight > 56 ||
+    landscapeRoomCheck.bodyHeight < 155 ||
+    !landscapeRoomCheck.readyVisible ||
+    landscapeRoomCheck.overflow
+  ) {
+    throw new Error(`Mobile landscape room layout cramped or clipped: ${JSON.stringify(landscapeRoomCheck)}`);
+  }
+
+  // Restore host role & desktop viewport for desktop room & match start checks
+  currentRoom = { ...currentRoom, ownerUserId: "u1" };
+  broadcastWs({ type: "room.state", room: currentRoom });
+  await cdp.evalJs(`(() => {
+    for (const v of ['--safe-top', '--safe-bottom', '--safe-left', '--safe-right']) {
+      document.documentElement.style.removeProperty(v);
+    }
+  })()`);
+  await setViewport(1440, 900, false);
+  await sleep(700);
   await capture("e2e-03-room-desktop.png");
 
   // 4. Start Match -> Full-bleed Tactical Match HUD (Desktop 1440x900)
@@ -609,7 +754,47 @@ try {
   if (mobileOverflow) {
     throw new Error("Mobile 390x844 portrait layout has horizontal overflow!");
   }
+  const mobileHudBounds = await cdp.evalJs(`(() => {
+    const dockBtns = [...document.querySelectorAll('.hex-build-dock .hex-dock-btn')].map((b) => {
+      const r = b.getBoundingClientRect();
+      return { text: (b.textContent || '').trim(), left: r.left, right: r.right, width: r.width };
+    });
+    const med = document.querySelector('.hex-primary-medallion')?.getBoundingClientRect();
+    return {
+      dockCount: dockBtns.length,
+      clippedDockBtns: dockBtns.filter((b) => b.left < 0 || b.right > 390.5 || b.width < 36),
+      medInBounds: !!med && med.left >= 0 && med.right <= 390.5 && med.bottom <= 844
+    };
+  })()`);
+  if (
+    mobileHudBounds.dockCount < 7 ||
+    mobileHudBounds.clippedDockBtns.length > 0 ||
+    !mobileHudBounds.medInBounds
+  ) {
+    throw new Error(`Mobile 390px HUD buttons clipped or out of bounds: ${JSON.stringify(mobileHudBounds)}`);
+  }
   await capture("e2e-08-match-mobile-390.png");
+
+  // 8a-0. Verify Mobile Quick Menu popover opens cleanly in 390px viewport
+  await cdp.evalJs(`document.querySelector('.hex-top-right [aria-haspopup="menu"]')?.click()`);
+  await sleep(250);
+  const mobileQuickMenuRect = await cdp.evalJs(`(() => {
+    const pop = document.querySelector('.hex-hud-menu-popover');
+    if (!pop) return null;
+    const r = pop.getBoundingClientRect();
+    return { left: r.left, right: r.right, items: pop.querySelectorAll('[role="menuitem"]').length };
+  })()`);
+  if (
+    !mobileQuickMenuRect ||
+    mobileQuickMenuRect.left < 0 ||
+    mobileQuickMenuRect.right > 390.5 ||
+    mobileQuickMenuRect.items < 4
+  ) {
+    throw new Error(`Mobile Quick Menu popover invalid: ${JSON.stringify(mobileQuickMenuRect)}`);
+  }
+  await capture("e2e-22-match-mobile-menu-390.png");
+  await cdp.evalJs(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+  await sleep(200);
 
   // 8a. Verify MusicPlayerPill popover stays portaled to document.body and clamped inside 390px viewport
   await cdp.evalJs(`document.querySelector('.hex-music-track-trigger')?.click()`);
@@ -650,6 +835,19 @@ try {
   const landscapeOverflow = await cdp.evalJs(`document.documentElement.scrollWidth > window.innerWidth + 2`);
   if (landscapeOverflow) {
     throw new Error("Mobile 844x390 landscape layout has horizontal overflow!");
+  }
+  const landscapeOverlapCheck = await cdp.evalJs(`(() => {
+    const players = document.querySelector('.hex-players-column')?.getBoundingClientRect();
+    const ribbons = document.querySelector('.hex-trade-ribbons')?.getBoundingClientRect();
+    if (!players || !ribbons) return { ok: true };
+    return {
+      ok: ribbons.left >= players.right - 1,
+      playersRight: players.right,
+      ribbonsLeft: ribbons.left
+    };
+  })()`);
+  if (!landscapeOverlapCheck.ok) {
+    throw new Error(`Landscape trade ribbon overlaps player cards: ${JSON.stringify(landscapeOverlapCheck)}`);
   }
   await capture("e2e-17-match-landscape-844x390.png");
 

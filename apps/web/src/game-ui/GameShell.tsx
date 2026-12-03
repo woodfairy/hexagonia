@@ -125,8 +125,9 @@ export function GameShell() {
         <div
           style={{
             position: "fixed",
-            top: "calc(16px + var(--safe-top))",
-            left: "calc(16px + var(--safe-left))",
+            top: "calc(12px + var(--safe-top))",
+            left: "calc(12px + var(--safe-left))",
+            maxWidth: "calc(100vw - 24px - var(--safe-left) - var(--safe-right))",
             zIndex: "var(--z-hud)",
             display: "flex",
             flexWrap: "wrap",

@@ -148,6 +148,10 @@
     "friendlyRobberHint": "Robber and pirate cannot target players with 2 or fewer public victory points.",
     "newWorldSetup": "Collaborative Map Builder",
     "newWorldSetupHint": "Players jointly place terrains, number tokens, and harbors before settlement setup.",
+    "changeScenario": "Change",
+    "viewRules": "Details",
+    "hostControlsHint": "Only the host can change scenario and game rules.",
+    "quickMenu": "Menu",
     "playerColor": "Color",
     "colors": {
       "red": "Red",
@@ -483,6 +487,19 @@
     "convertWarship": "Arm Warship",
     "selectTarget": "Select Target",
     "confirm": "Confirm"
+  },
+  "actionsShort": {
+    "rollDice": "Roll",
+    "endTurn": "End Turn",
+    "buildRoad": "Road",
+    "buildShip": "Ship",
+    "moveShip": "Sail",
+    "buildSettlement": "Settle",
+    "buildCity": "City",
+    "buyDevCard": "Card",
+    "trade": "Trade",
+    "placePortToken": "Harbor",
+    "attackFortress": "Attack"
   },
   "prompts": {
     "gold": {
