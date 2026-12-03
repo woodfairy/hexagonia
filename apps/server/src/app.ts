@@ -26,9 +26,7 @@ import {
   USERNAME_MAX_LENGTH,
   USERNAME_MIN_LENGTH,
   isValidUsername,
-  type ActionIntent,
   type AuthUser,
-  type ClientMessage,
   type GameConfig,
   type Locale,
   type RoomGameConfigPatch,
@@ -43,6 +41,7 @@ import { Database } from "./db.js";
 import { AppError, getErrorDescriptor, getZodErrorDescriptor, sendError } from "./errorDescriptors.js";
 import { RealtimeHub } from "./realtime.js";
 import { RoomLifecycleService } from "./roomLifecycleService.js";
+import { clientMessageSchema, extractRawActionType } from "./wsSchemas.js";
 
 const SESSION_COOKIE_NAME = "hexagonia_session";
 const SESSION_DURATION_MS = 1000 * 60 * 60 * 24 * 30;
@@ -95,7 +94,7 @@ const readySchema = z.object({
 const scenarioIdSchema = z.custom<ScenarioId>((value): value is ScenarioId => isScenarioId(value));
 const scenarioOptionValueSchema = z.union([z.string(), z.number(), z.boolean(), z.null()]);
 
-const roomSettingsSchema = z
+export const roomSettingsSchema = z
   .object({
     rulesPreset: z.enum(RULES_PRESETS).optional(),
     rulesFamily: z.enum(RULES_FAMILIES).optional(),
@@ -104,7 +103,9 @@ const roomSettingsSchema = z
     layoutMode: z.enum(LAYOUT_MODES).optional(),
     scenarioOptions: z
       .object({
-        victoryPointsToWin: z.number().int().min(3).max(30).optional()
+        victoryPointsToWin: z.number().int().min(3).max(30).optional(),
+        newWorldScenarioSetupEnabled: z.boolean().optional(),
+        friendlyRobber: z.boolean().optional()
       })
       .catchall(scenarioOptionValueSchema)
       .optional(),
@@ -785,8 +786,34 @@ export async function createApp(config: AppConfig): Promise<FastifyInstance> {
     const context = hub.registerConnection(socket, user);
 
     socket.on("message", async (rawMessage: RawData) => {
+      let actionType: string | undefined;
       try {
-        const message = JSON.parse(rawMessage.toString()) as ClientMessage;
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(rawDataToString(rawMessage));
+        } catch {
+          sendSocketJson(socket, {
+            type: "match.error",
+            errorCode: "validation.invalid_input"
+          });
+          return;
+        }
+
+        actionType = extractRawActionType(parsed);
+
+        const validated = clientMessageSchema.safeParse(parsed);
+        if (!validated.success) {
+          const descriptor = getZodErrorDescriptor(validated.error);
+          sendSocketJson(socket, {
+            type: "match.error",
+            errorCode: descriptor.errorCode,
+            ...(descriptor.errorParams ? { errorParams: descriptor.errorParams } : {}),
+            ...(actionType ? { actionType } : {})
+          });
+          return;
+        }
+
+        const message = validated.data;
         switch (message.type) {
           case "room.subscribe":
             await hub.subscribeRoom(context, message.roomId);
@@ -795,33 +822,23 @@ export async function createApp(config: AppConfig): Promise<FastifyInstance> {
             await hub.subscribeMatch(context, message.matchId);
             break;
           case "client.ping":
-            socket.send(
-              JSON.stringify({
-                type: "server.pong",
-                at: message.at
-              })
-            );
+            sendSocketJson(socket, {
+              type: "server.pong",
+              at: message.at
+            });
             break;
           case "match.action":
-            await hub.applyMatchAction(user.id, message.matchId, message.action as ActionIntent);
+            await hub.applyMatchAction(user.id, message.matchId, message.action);
             break;
-          default:
-            socket.send(
-              JSON.stringify({
-                type: "match.error",
-                errorCode: "ws.unknown_message_type"
-              })
-            );
         }
       } catch (error) {
         const descriptor = getErrorDescriptor(error);
-        socket.send(
-          JSON.stringify({
-            type: "match.error",
-            errorCode: descriptor?.errorCode ?? "generic.unknown",
-            ...(descriptor?.errorParams ? { errorParams: descriptor.errorParams } : {})
-          })
-        );
+        sendSocketJson(socket, {
+          type: "match.error",
+          errorCode: descriptor?.errorCode ?? "generic.unknown",
+          ...(descriptor?.errorParams ? { errorParams: descriptor.errorParams } : {}),
+          ...(actionType ? { actionType } : {})
+        });
       }
     });
 
@@ -1062,7 +1079,25 @@ function resolveManualStartingSeatIndex(room: RoomDetails, gameConfig: GameConfi
   return seat.index;
 }
 
-function toGameConfigPatch(body: z.infer<typeof roomSettingsSchema>): RoomGameConfigPatch {
+function rawDataToString(rawMessage: RawData): string {
+  if (Array.isArray(rawMessage)) {
+    return Buffer.concat(rawMessage).toString("utf8");
+  }
+  if (rawMessage instanceof ArrayBuffer) {
+    return Buffer.from(rawMessage).toString("utf8");
+  }
+  return rawMessage.toString("utf8");
+}
+
+function sendSocketJson(socket: { readyState: number; send(data: string): void }, payload: unknown): void {
+  if (socket.readyState !== 1) {
+    return;
+  }
+
+  socket.send(JSON.stringify(payload));
+}
+
+export function toGameConfigPatch(body: z.infer<typeof roomSettingsSchema>): RoomGameConfigPatch {
   const patch: RoomGameConfigPatch = {};
 
   if (body.rulesPreset !== undefined) {
@@ -1086,6 +1121,16 @@ function toGameConfigPatch(body: z.infer<typeof roomSettingsSchema>): RoomGameCo
       if (value !== undefined) {
         scenarioOptions[key] = value;
       }
+    }
+    if (body.scenarioOptions.victoryPointsToWin !== undefined) {
+      scenarioOptions.victoryPointsToWin = body.scenarioOptions.victoryPointsToWin;
+    }
+    if (body.scenarioOptions.newWorldScenarioSetupEnabled !== undefined) {
+      scenarioOptions.newWorldScenarioSetupEnabled =
+        body.scenarioOptions.newWorldScenarioSetupEnabled;
+    }
+    if (body.scenarioOptions.friendlyRobber !== undefined) {
+      scenarioOptions.friendlyRobber = body.scenarioOptions.friendlyRobber;
     }
     patch.scenarioOptions = scenarioOptions;
   }

@@ -1,5 +1,4 @@
 import type { FastifyBaseLogger } from "fastify";
-import type WebSocket from "ws";
 import {
   applyAction,
   createSnapshot,
@@ -7,13 +6,30 @@ import {
   updatePlayerConnection,
   type GameState
 } from "@hexagonia/rules";
-import type { ActionIntent, AuthUser, ErrorDescriptor, RoomDetails, ServerMessage } from "@hexagonia/shared";
+import type {
+  ActionIntent,
+  AuthUser,
+  ErrorDescriptor,
+  MatchEvent,
+  RoomDetails,
+  ServerMessage
+} from "@hexagonia/shared";
 import { Database } from "./db.js";
 import { createErrorDescriptorError } from "./errorDescriptors.js";
 import type { RoomLifecycleService } from "./roomLifecycleService.js";
 
-interface SocketContext {
-  socket: WebSocket;
+export type RealtimeHubDatabase = Pick<
+  Database,
+  "getRoom" | "loadMatchState" | "saveMatchState" | "appendMatchEvent"
+>;
+export type RealtimeHubLogger = Pick<FastifyBaseLogger, "warn">;
+export interface RealtimeSocket {
+  readonly readyState: number;
+  send(data: string): void;
+}
+
+export interface SocketContext {
+  socket: RealtimeSocket;
   user: AuthUser;
   roomId: string | null;
   matchId: string | null;
@@ -26,21 +42,22 @@ export class RealtimeHub {
   private readonly roomSubscribers = new Map<string, Set<SocketContext>>();
   private readonly matchSubscribers = new Map<string, Set<SocketContext>>();
   private readonly activeMatches = new Map<string, GameState>();
+  private readonly matchLocks = new Map<string, Promise<void>>();
   private readonly pendingMatchDisconnects = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly pendingRoomEvictions = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly pendingMatchEvictions = new Map<string, ReturnType<typeof setTimeout>>();
   private roomLifecycle: RoomLifecycleService | null = null;
 
   constructor(
-    private readonly db: Database,
-    private readonly logger: FastifyBaseLogger
+    private readonly db: RealtimeHubDatabase,
+    private readonly logger: RealtimeHubLogger
   ) {}
 
   setRoomLifecycleService(roomLifecycle: RoomLifecycleService): void {
     this.roomLifecycle = roomLifecycle;
   }
 
-  registerConnection(socket: WebSocket, user: AuthUser): SocketContext {
+  registerConnection(socket: RealtimeSocket, user: AuthUser): SocketContext {
     const context: SocketContext = {
       socket,
       user,
@@ -89,19 +106,32 @@ export class RealtimeHub {
     }
     this.matchSubscribers.get(matchId)!.add(context);
 
-    const state = await this.getMatchState(matchId);
-    if (state.players.some((player) => player.id === context.user.id)) {
-      const connectedState = updatePlayerConnection(state, context.user.id, true);
-      this.activeMatches.set(matchId, connectedState);
-      await this.db.saveMatchState(connectedState);
-      this.broadcastMatchState(connectedState);
-    } else {
-      this.matchSubscribers.get(matchId)?.delete(context);
-      context.matchId = null;
+    const subscribed = await this.withMatchLock(matchId, async () => {
+      let state: GameState;
+      try {
+        state = await this.getMatchState(matchId);
+      } catch (error) {
+        this.removeMatchSubscriber(matchId, context);
+        throw error;
+      }
+
+      if (state.players.some((player) => player.id === context.user.id)) {
+        const connectedState = updatePlayerConnection(state, context.user.id, true);
+        await this.db.saveMatchState(connectedState);
+        this.activeMatches.set(matchId, connectedState);
+        this.broadcastMatchState(connectedState);
+        return true;
+      }
+
+      this.removeMatchSubscriber(matchId, context);
       this.send(context.socket, {
         type: "match.error",
         errorCode: "match.player_not_in_match"
       });
+      return false;
+    });
+
+    if (!subscribed) {
       return;
     }
 
@@ -109,27 +139,29 @@ export class RealtimeHub {
   }
 
   async initializeMatch(state: GameState): Promise<void> {
-    let nextState = state;
+    await this.withMatchLock(state.matchId, async () => {
+      let nextState = state;
 
-    for (const player of state.players) {
-      if (this.hasActiveRoomSubscription(state.roomId, player.id) || this.hasActiveMatchSubscription(state.matchId, player.id)) {
-        continue;
+      for (const player of state.players) {
+        if (this.hasActiveRoomSubscription(state.roomId, player.id) || this.hasActiveMatchSubscription(state.matchId, player.id)) {
+          continue;
+        }
+
+        nextState = updatePlayerConnection(nextState, player.id, false);
+        nextState = setPlayerDisconnectDeadline(
+          nextState,
+          player.id,
+          Date.now() + RealtimeHub.PLAYER_EVICTION_GRACE_MS
+        );
+        this.startMatchEvictionTimer(state.matchId, player.id);
       }
 
-      nextState = updatePlayerConnection(nextState, player.id, false);
-      nextState = setPlayerDisconnectDeadline(
-        nextState,
-        player.id,
-        Date.now() + RealtimeHub.PLAYER_EVICTION_GRACE_MS
-      );
-      this.startMatchEvictionTimer(state.matchId, player.id);
-    }
-
-    this.activeMatches.set(state.matchId, nextState);
-    if (nextState !== state) {
-      await this.db.saveMatchState(nextState);
-    }
-    this.broadcastMatchState(nextState);
+      if (nextState !== state) {
+        await this.db.saveMatchState(nextState);
+      }
+      this.activeMatches.set(state.matchId, nextState);
+      this.broadcastMatchState(nextState);
+    });
   }
 
   async broadcastRoom(room: RoomDetails): Promise<void> {
@@ -149,17 +181,20 @@ export class RealtimeHub {
   }
 
   async applyMatchAction(userId: string, matchId: string, action: ActionIntent): Promise<void> {
-    const state = await this.getMatchState(matchId);
-    const nextState = applyAction(state, userId, action);
-    this.activeMatches.set(matchId, nextState);
-    await this.db.saveMatchState(nextState);
+    await this.withMatchLock(matchId, async () => {
+      const state = await this.getMatchState(matchId);
+      const previousEventCount = state.eventLog.length;
+      const nextState = applyAction(state, userId, action);
+      const newEvents = nextState.eventLog.slice(previousEventCount);
 
-    const latestEvent = nextState.eventLog.at(-1);
-    if (latestEvent) {
-      await this.db.appendMatchEvent(matchId, nextState.eventLog.length, latestEvent);
-    }
+      await this.db.saveMatchState(nextState);
+      for (let i = 0; i < newEvents.length; i += 1) {
+        await this.db.appendMatchEvent(matchId, previousEventCount + i + 1, newEvents[i]!);
+      }
 
-    this.broadcastMatchState(nextState, latestEvent);
+      this.activeMatches.set(matchId, nextState);
+      this.broadcastMatchState(nextState, newEvents);
+    });
   }
 
   terminateMatch(matchId: string, reason: ErrorDescriptor): void {
@@ -247,7 +282,7 @@ export class RealtimeHub {
     return loaded;
   }
 
-  private broadcastMatchState(state: GameState, latestEvent?: GameState["eventLog"][number]): void {
+  private broadcastMatchState(state: GameState, newEvents: readonly MatchEvent[] = []): void {
     const subscribers = this.matchSubscribers.get(state.matchId);
     if (!subscribers) {
       return;
@@ -259,10 +294,10 @@ export class RealtimeHub {
         snapshot: createSnapshot(state, context.user.id)
       });
 
-      if (latestEvent) {
+      for (const event of newEvents) {
         this.send(context.socket, {
           type: "match.event",
-          event: latestEvent
+          event
         });
       }
     }
@@ -306,7 +341,7 @@ export class RealtimeHub {
     }
   }
 
-  private send(socket: WebSocket, message: ServerMessage): void {
+  private send(socket: RealtimeSocket, message: ServerMessage): void {
     if (socket.readyState !== 1) {
       return;
     }
@@ -393,27 +428,29 @@ export class RealtimeHub {
       return;
     }
 
-    let state: GameState | null = null;
-    try {
-      state = await this.getMatchState(matchId);
-    } catch {
-      this.clearPendingMatchEviction(matchId, userId);
-      return;
-    }
+    await this.withMatchLock(matchId, async () => {
+      let state: GameState | null = null;
+      try {
+        state = await this.getMatchState(matchId);
+      } catch {
+        this.clearPendingMatchEviction(matchId, userId);
+        return;
+      }
 
-    if (!state.players.some((player) => player.id === userId) || this.hasActiveMatchSubscription(matchId, userId)) {
-      this.clearPendingMatchEviction(matchId, userId);
-      return;
-    }
+      if (!state.players.some((player) => player.id === userId) || this.hasActiveMatchSubscription(matchId, userId)) {
+        this.clearPendingMatchEviction(matchId, userId);
+        return;
+      }
 
-    const nextState = setPlayerDisconnectDeadline(
-      state,
-      userId,
-      Date.now() + RealtimeHub.PLAYER_EVICTION_GRACE_MS
-    );
-    this.activeMatches.set(matchId, nextState);
-    await this.db.saveMatchState(nextState);
-    this.broadcastMatchState(nextState);
+      const nextState = setPlayerDisconnectDeadline(
+        state,
+        userId,
+        Date.now() + RealtimeHub.PLAYER_EVICTION_GRACE_MS
+      );
+      await this.db.saveMatchState(nextState);
+      this.activeMatches.set(matchId, nextState);
+      this.broadcastMatchState(nextState);
+    });
   }
 
   private clearPendingMatchDisconnect(matchId: string, userId: string): void {
@@ -453,25 +490,27 @@ export class RealtimeHub {
     const key = this.getMatchDisconnectKey(matchId, userId);
     this.pendingMatchDisconnects.delete(key);
 
-    if (this.hasActiveMatchSubscription(matchId, userId)) {
-      return;
-    }
+    await this.withMatchLock(matchId, async () => {
+      if (this.hasActiveMatchSubscription(matchId, userId)) {
+        return;
+      }
 
-    let state: GameState | null = null;
-    try {
-      state = await this.getMatchState(matchId);
-    } catch {
-      return;
-    }
+      let state: GameState | null = null;
+      try {
+        state = await this.getMatchState(matchId);
+      } catch {
+        return;
+      }
 
-    if (!state.players.some((player) => player.id === userId)) {
-      return;
-    }
+      if (!state.players.some((player) => player.id === userId)) {
+        return;
+      }
 
-    const disconnectedState = updatePlayerConnection(state, userId, false);
-    this.activeMatches.set(matchId, disconnectedState);
-    await this.db.saveMatchState(disconnectedState);
-    this.broadcastMatchState(disconnectedState);
+      const disconnectedState = updatePlayerConnection(state, userId, false);
+      await this.db.saveMatchState(disconnectedState);
+      this.activeMatches.set(matchId, disconnectedState);
+      this.broadcastMatchState(disconnectedState);
+    });
   }
 
   private async finalizeRoomEviction(roomId: string, userId: string): Promise<void> {
@@ -493,26 +532,59 @@ export class RealtimeHub {
     const key = this.getMatchEvictionKey(matchId, userId);
     this.pendingMatchEvictions.delete(key);
 
-    if (this.hasActiveMatchSubscription(matchId, userId)) {
-      return;
-    }
+    await this.withMatchLock(matchId, async () => {
+      if (this.hasActiveMatchSubscription(matchId, userId)) {
+        return;
+      }
 
-    let state: GameState | null = null;
+      let state: GameState | null = null;
+      try {
+        state = await this.getMatchState(matchId);
+      } catch {
+        return;
+      }
+
+      if (!state.players.some((player) => player.id === userId)) {
+        return;
+      }
+
+      if (!this.roomLifecycle) {
+        return;
+      }
+
+      await this.roomLifecycle.evictMatchPlayer(matchId, state, userId);
+    });
+  }
+
+  private async withMatchLock<T>(matchId: string, fn: () => Promise<T>): Promise<T> {
+    const previous = this.matchLocks.get(matchId) ?? Promise.resolve();
+    let release!: () => void;
+    const current = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const tail = previous.then(() => current);
+    this.matchLocks.set(matchId, tail);
+
+    await previous;
     try {
-      state = await this.getMatchState(matchId);
-    } catch {
-      return;
+      return await fn();
+    } finally {
+      release();
+      if (this.matchLocks.get(matchId) === tail) {
+        this.matchLocks.delete(matchId);
+      }
     }
+  }
 
-    if (!state.players.some((player) => player.id === userId)) {
-      return;
+  private removeMatchSubscriber(matchId: string, context: SocketContext): void {
+    const subscribers = this.matchSubscribers.get(matchId);
+    subscribers?.delete(context);
+    if (subscribers && subscribers.size === 0) {
+      this.matchSubscribers.delete(matchId);
     }
-
-    if (!this.roomLifecycle) {
-      return;
+    if (context.matchId === matchId) {
+      context.matchId = null;
     }
-
-    await this.roomLifecycle.evictMatchPlayer(matchId, state, userId);
   }
 
   private getMatchDisconnectKey(matchId: string, userId: string): string {

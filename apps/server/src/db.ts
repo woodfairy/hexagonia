@@ -21,6 +21,7 @@ import {
   resolveRoomGameConfigFromLegacy,
   sanitizeRoomGameConfig
 } from "@hexagonia/shared";
+import { AppError } from "./errorDescriptors.js";
 
 interface StoredUser extends AuthUser {
   email: string;
@@ -277,7 +278,7 @@ export class Database {
     const created = await this.createUser(input);
     const user = await this.getAdminUserById(created.id);
     if (!user) {
-      throw new Error("User konnte nach Erstellung nicht geladen werden.");
+      throw new AppError(500, "admin.user_not_found");
     }
     return user;
   }
@@ -317,7 +318,7 @@ export class Database {
         ...(input.email ? { email: input.email } : {})
       });
       if (!updated) {
-        throw new Error("Bootstrap-Admin konnte nicht aktualisiert werden.");
+        throw new AppError(500, "auth.user_not_found");
       }
       return updated;
     }
