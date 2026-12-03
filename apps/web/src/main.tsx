@@ -1,11 +1,16 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { App } from "./App";
-import "./styles.css";
-import "./landing.css";
+import "./theme/tokens.css";
+import "./theme/reset.css";
+import { GameShell } from "./game-ui/GameShell";
 
-createRoot(document.getElementById("root")!).render(
+const rootElement = document.getElementById("root");
+if (!rootElement) {
+  throw new Error("Missing #root mount element");
+}
+
+createRoot(rootElement).render(
   <StrictMode>
-    <App />
+    <GameShell />
   </StrictMode>
 );

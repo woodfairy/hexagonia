@@ -1,0 +1,958 @@
+{
+  "brand": {
+    "name": "Hexagonia",
+    "tagline": "Inselwelten, Handelsrouten & Seefahrer-Abenteuer",
+    "subtitle": "Das strategische Brettspiel für 3 bis 6 Siedler",
+    "edition": "Basisspiel & Seefahrer"
+  },
+  "common": {
+    "loading": "Wird geladen…",
+    "save": "Speichern",
+    "cancel": "Abbrechen",
+    "close": "Schließen",
+    "confirm": "Bestätigen",
+    "back": "Zurück",
+    "next": "Weiter",
+    "continue": "Fortfahren",
+    "retry": "Erneut versuchen",
+    "copy": "Kopieren",
+    "copied": "Kopiert",
+    "yes": "Ja",
+    "no": "Nein",
+    "done": "Fertig",
+    "reset": "Zurücksetzen",
+    "search": "Suchen",
+    "players": "Spieler",
+    "player": "Spieler",
+    "turn": "Zug {turn}",
+    "victoryPoints": "Siegpunkte",
+    "victoryPointsShort": "SP",
+    "offline": "Offline",
+    "online": "Online",
+    "reconnecting": "Verbindung wird wiederhergestellt…",
+    "connected": "Verbunden",
+    "disconnected": "Getrennt",
+    "host": "Gastgeber",
+    "ready": "Bereit",
+    "notReady": "Wartet",
+    "you": "Du",
+    "unknownPlayer": "Unbekannt",
+    "empty": "Leer",
+    "none": "Keine",
+    "optional": "Optional"
+  },
+  "nav": {
+    "lobby": "Hafenplatz",
+    "room": "Spielraum",
+    "match": "Partie",
+    "codex": "Regelbuch",
+    "settings": "Einstellungen",
+    "admin": "Verwaltung",
+    "signOut": "Abmelden",
+    "audio": "Ton",
+    "music": "Musik",
+    "language": "Sprache",
+    "camera": "Kamera"
+  },
+  "auth": {
+    "signIn": "Anmelden",
+    "signUp": "Registrieren",
+    "signInTitle": "Willkommen zurück an Bord",
+    "signUpTitle": "Neues Siedlerkonto anlegen",
+    "subtitle": "Melde dich an, um Räume zu erstellen und Partien fortzusetzen.",
+    "username": "Benutzername",
+    "usernamePlaceholder": "z. B. KapitaenLinus",
+    "usernameHint": "3 bis 24 Zeichen, nur Buchstaben und Ziffern.",
+    "password": "Passwort",
+    "passwordPlaceholder": "Mindestens 8 Zeichen",
+    "passwordHint": "Mindestens 8 Zeichen für deine Sicherheit.",
+    "submitSignIn": "In den Hafen eintreten",
+    "submitSignUp": "Konto erstellen",
+    "switchToSignUp": "Noch kein Konto? Jetzt registrieren",
+    "switchToSignIn": "Bereits registriert? Hier anmelden",
+    "signingIn": "Anmeldung läuft…",
+    "signingUp": "Konto wird erstellt…",
+    "recaptchaHint": "Geschützt durch Sicherheitsprüfung gegen automatisierte Anmeldungen.",
+    "welcomeBack": "Schön, dich wiederzusehen, {username}."
+  },
+  "lobby": {
+    "title": "Hafenplatz",
+    "subtitle": "Gründe eine neue Expedition oder schließe dich per Raumcode einer Runde an.",
+    "createRoom": "Neuen Raum eröffnen",
+    "creatingRoom": "Raum wird eröffnet…",
+    "joinByCode": "Mit Raumcode beitreten",
+    "joinCodePlaceholder": "6-stelliger Code",
+    "joinButton": "Beitreten",
+    "joining": "Beitritt läuft…",
+    "myRooms": "Deine aktiven Räume & Partien",
+    "myRoomsEmpty": "Du bist derzeit in keinem Raum. Eröffne oben eine neue Runde oder tritt mit einem Code bei.",
+    "resumeMatch": "Partie fortsetzen",
+    "enterRoom": "Raum betreten",
+    "roomCode": "Code",
+    "seatCount": "{occupied} / {total} Plätze",
+    "statusOpen": "Offen",
+    "statusInMatch": "Partie läuft",
+    "statusClosed": "Geschlossen",
+    "rulesBadgeBase": "Basisspiel",
+    "rulesBadgeSeafarers": "Seefahrer",
+    "howToPlay": "Regelbuch öffnen"
+  },
+  "room": {
+    "title": "Expeditionsraum",
+    "codeLabel": "Raumcode",
+    "copyCode": "Code kopieren",
+    "codeCopied": "Raumcode kopiert",
+    "shareHint": "Teile diesen Code mit deinen Mitspielern.",
+    "leave": "Raum verlassen",
+    "startMatch": "Partie starten",
+    "starting": "Partie wird vorbereitet…",
+    "readyToggle": "Bereit melden",
+    "readyDone": "Bereit (aufheben)",
+    "waitingForHost": "Warte darauf, dass der Gastgeber die Partie startet.",
+    "waitingForPlayers": "Warte auf weitere Mitspieler…",
+    "needMinPlayers": "Mindestens 3 Spieler erforderlich.",
+    "needAllReady": "Alle besetzten Plätze müssen bereit sein.",
+    "kick": "Entfernen",
+    "hostBadge": "Gastgeber",
+    "seatEmpty": "Freier Platz",
+    "seatJoin": "Platz wählen",
+    "seatOccupied": "Besetzt",
+    "seatsTitle": "Mannschaft ({count}/6)",
+    "settingsTitle": "Szenario & Spielregeln",
+    "rulesFamily": "Spielwelt",
+    "familyBase": "Basisspiel",
+    "familySeafarers": "Seefahrer",
+    "rulesPreset": "Regelsatz",
+    "presetStandard": "Offiziell",
+    "presetCustom": "Angepasst",
+    "scenarioLabel": "Szenario",
+    "layoutMode": "Kartenaufbau",
+    "layoutFixed": "Fester Aufbau",
+    "layoutVariable": "Variabler Aufbau",
+    "boardSize": "Spielfeldgröße",
+    "boardStandard": "Standard (3–4)",
+    "boardExtended": "Erweitert (5–6)",
+    "setupMode": "Startaufstellung",
+    "setupVariable": "Freie Gründung",
+    "setupBeginner": "Einsteiger-Aufstellung",
+    "turnRule": "Zugregel (5–6 Spieler)",
+    "turnStandard": "Klassische Zugfolge",
+    "turnPaired": "Zweierzug (aktuell)",
+    "turnSpecialBuild": "Sonderbauphase",
+    "startingPlayer": "Startspieler",
+    "startRolled": "Ausgewürfelt",
+    "startManual": "Festgelegt",
+    "startSeat": "Startplatz",
+    "victoryPointsTarget": "Siegpunkte zum Sieg",
+    "friendlyRobber": "Freundlicher Räuber",
+    "friendlyRobberHint": "Räuber und Seeräuber verschonen Spieler mit höchstens 2 sichtbaren Siegpunkten.",
+    "newWorldSetup": "Eigener Weltaufbau",
+    "newWorldSetupHint": "Alle Spieler gestalten Landschaften, Zahlenchips und Häfen vor dem Start gemeinsam.",
+    "playerColor": "Farbe",
+    "colors": {
+      "red": "Rot",
+      "blue": "Blau",
+      "white": "Weiß",
+      "orange": "Orange",
+      "green": "Grün",
+      "purple": "Violett"
+    }
+  },
+  "scenarios": {
+    "base": {
+      "standard": {
+        "title": "Die Insel Catan",
+        "tagline": "Das klassische Siedler-Brettspiel auf sonniger Insel.",
+        "summary": "Sammle Rohstoffe, handle geschickt an Häfen und mit Mitspielern und errichte Straßen, Siedlungen und Städte.",
+        "victory": "10 Siegpunkte",
+        "highlights": [
+          "Klassischer 19-Felder-Inselplan (erweitert auf 30 Felder ab 5 Spielern)",
+          "Längste Handelsstraße (+2 SP) und Größte Rittermacht (+2 SP)",
+          "Kein Seefahrer-Material erforderlich"
+        ]
+      }
+    },
+    "seafarers": {
+      "heading_for_new_shores": {
+        "title": "Zu neuen Ufern",
+        "tagline": "Setze die Segel von der Hauptinsel zu fernen Goldinseln.",
+        "summary": "Alle starten auf der fruchtbaren Hauptinsel und erkunden per Schiff kleine Außeninseln voller Goldflüsse und Bonus-Siegpunkte.",
+        "victory": "14 Siegpunkte",
+        "highlights": [
+          "Start auf der großen Hauptinsel, Expansion über See",
+          "+2 Bonus-Siegpunkte für deine erste Siedlung auf jeder fremden Insel",
+          "Räuber und Seeräuber sind aktiv"
+        ]
+      },
+      "four_islands": {
+        "title": "Die vier Inseln",
+        "tagline": "Vier sonnige Inseln im offenen Meer für 3 bis 4 Spieler.",
+        "summary": "Wähle deine Heimatinseln mit Bedacht und schlage früh Handelsrouten über offene See zu den Nachbarinseln.",
+        "victory": "13 Siegpunkte",
+        "highlights": [
+          "Vier getrennte Inseln mit ausgeglichenen Rohstoffen",
+          "+2 Bonus-Siegpunkte für jede neu besiedelte fremde Insel",
+          "Optimiert für 3 bis 4 Seefahrer"
+        ]
+      },
+      "six_islands": {
+        "title": "Die sechs Inseln",
+        "tagline": "Weitläufiger Archipel aus sechs Inseln für 5 bis 6 Spieler.",
+        "summary": "Das große Gegenstück zu den vier Inseln: sechs fruchtbare Inseln bieten Raum für ausgedehnte Seehandelsnetze.",
+        "victory": "13 Siegpunkte",
+        "highlights": [
+          "Sechs getrennte Inseln auf dem erweiterten Seeplan",
+          "+2 Bonus-Siegpunkte für jede neu besiedelte fremde Insel",
+          "Optimiert für 5 bis 6 Seefahrer"
+        ]
+      },
+      "fog_islands": {
+        "title": "Die Nebelinseln",
+        "tagline": "Segle ins Ungewisse und lüfte den dichten Seenebel.",
+        "summary": "Zwischen den bekannten Küsten liegt ein geheimnisvoller Nebelstreifen. Jedes angrenzende Schiff oder jede Straße deckt neue Felder auf.",
+        "victory": "12 Siegpunkte",
+        "highlights": [
+          "Verdeckte Nebelfelder werden beim Erreichen live aufgedeckt",
+          "Sofortiger Rohstofffund beim Entdecken eines Rohstoff- oder Goldfeldes",
+          "Spannende Mischung aus Erkundung und taktischem Ausbau"
+        ]
+      },
+      "through_the_desert": {
+        "title": "Durch die Wüste",
+        "tagline": "Überwinde den heißen Wüstengürtel zu Land oder zur See.",
+        "summary": "Ein breiter Wüstenstreifen trennt die fruchtbare Heimat von verborgenen Oasen und vorgelagerten Inseln.",
+        "victory": "14 Siegpunkte",
+        "highlights": [
+          "Start im Hauptland vor dem Wüstengürtel",
+          "+2 Bonus-Siegpunkte für Siedlungen jenseits der Wüste oder auf Außeninseln",
+          "Kombiniert Straßen- und Schiffsrouten"
+        ]
+      },
+      "forgotten_tribe": {
+        "title": "Der vergessene Stamm",
+        "tagline": "Entdecke vergessene Inselschätze am Rand des Horizonts.",
+        "summary": "Auf kleinen Außeninseln warten verborgene Relikte: Siegpunkt-Marker, freie Entwicklungskarten und versetzbare Hafenplättchen.",
+        "victory": "13 Siegpunkte",
+        "highlights": [
+          "Einsammeln von Siegpunkten, Entwicklungskarten und eigenen Hafenplättchen",
+          "Eigene Hafenplättchen werden direkt an deinen Küstensiedlungen platziert",
+          "Siedlungen nur an Feldern mit Zahlenchips erlaubt"
+        ]
+      },
+      "cloth_for_catan": {
+        "title": "Tuch für Catan",
+        "tagline": "Knüpfe Seehandel mit den vergessenen Dörfern für kostbares Tuch.",
+        "summary": "Verbinde deine Küste mit den Dörfern der Catanier, um feines Tuch zu handeln. Je 2 Tuch bringen 1 Siegpunkt!",
+        "victory": "14 Siegpunkte (oder Spielende bei weniger als 4 Dörfern mit Tuch)",
+        "highlights": [
+          "Drei Gründungsrunden zu Beginn",
+          "Je 2 Tuch-Marker zählen als 1 Siegpunkt; Dörfer liefern bei ihrer Zahl",
+          "Der Seeräuber kann gegnerischen Schiffen sogar Tuch rauben"
+        ]
+      },
+      "pirate_islands": {
+        "title": "Die Pirateninseln",
+        "tagline": "Rüste Kriegsschiffe aus und erobere deine Piratenfestung.",
+        "summary": "Eine gefährliche Piratenflotte patrouilliert durch die Meerenge. Verwandle deine Schiffe mit Rittern in Kriegsschiffe und erstürme deine Festung!",
+        "victory": "10 Siegpunkte + eigene Piratenfestung erobert",
+        "highlights": [
+          "Ritterkarten rüsten eigene Schiffe zu Kriegsschiffen auf",
+          "Die Piratenflotte zieht bei jedem Wurf und greift schwache Küsten an",
+          "Du gewinnst erst, wenn du 10 SP UND deine eigene Festung erobert hast"
+        ]
+      },
+      "wonders_of_catan": {
+        "title": "Die Wunder von Catan",
+        "tagline": "Errichte ein monumentales Weltwunder in vier gewaltigen Baustufen.",
+        "summary": "Erfülle die Voraussetzungen eines Weltwunders, sichere dir den Bauplatz und vollende alle 4 Baustufen vor der Konkurrenz.",
+        "victory": "Weltwunder vollenden (Stufe 4) oder 10 SP mit führendem Wunder",
+        "highlights": [
+          "Jeder Spieler darf genau ein Weltwunder beanspruchen",
+          "Vier kostenintensive Ausbaustufen mit eigenem Bauplan",
+          "Kein Seeräuber — der Fokus liegt voll auf Ausbau und Handel"
+        ]
+      },
+      "new_world": {
+        "title": "Neue Welt",
+        "tagline": "Gestalte deinen eigenen Archipel frei aus allen Landschaften.",
+        "summary": "Entweder automatisch als frische Inselwelt erzeugt oder im kooperativen Weltaufbau-Modus vor dem Start gemeinsam gelegt.",
+        "victory": "12 Siegpunkte",
+        "highlights": [
+          "Optionaler gemeinsamer Weltaufbau vor der Gründung",
+          "+1 Bonus-Siegpunkt pro neu besiedelter fremder Insel",
+          "Jede Partie formt eine völlig neue Seekarte"
+        ]
+      }
+    }
+  },
+  "wonders": {
+    "great_wall": {
+      "name": "Große Mauer",
+      "flavor": "Ein unbezwingbares Bollwerk über felsige Kämme."
+    },
+    "great_bridge": {
+      "name": "Große Brücke",
+      "flavor": "Steinbögen, die weite Meeresarme überspannen."
+    },
+    "grand_monument": {
+      "name": "Großes Monument",
+      "flavor": "Ein strahlendes Denkmal für kommende Generationen."
+    },
+    "grand_theater": {
+      "name": "Großes Theater",
+      "flavor": "Prachtvolle Säulenhalle der Künste und Festspiele."
+    },
+    "grand_castle": {
+      "name": "Große Burg",
+      "flavor": "Königliche Zitadelle hoch über den Handelswegen."
+    },
+    "lighthouse": {
+      "name": "Großer Leuchtturm",
+      "flavor": "Sein goldenes Feuer weist jeder Flotte den Weg."
+    },
+    "great_library": {
+      "name": "Große Bibliothek",
+      "flavor": "Schatzkammer aller Seekarten und Gelehrsamkeit."
+    },
+    "requirements": {
+      "great_wall_marker": "Eigene Siedlung oder Stadt an einem Mauer-Bauplatz (!)",
+      "great_bridge_marker": "Eigene Siedlung oder Stadt an einem Brücken-Bauplatz (!)",
+      "lighthouse_marker": "Eigene Siedlung oder Stadt an einem Leuchtturm-Bauplatz (!)",
+      "city_at_port_with_long_route": "Stadt an einem Hafen und Handelsroute der Länge 5+",
+      "two_cities": "Mindestens 2 eigene Städte",
+      "city_and_six_vp": "Mindestens 1 eigene Stadt und 6 Siegpunkte"
+    },
+    "claim": "Wunder beanspruchen",
+    "buildLevel": "Stufe {level} errichten",
+    "progress": "Stufe {progress} / {max}",
+    "completed": "Vollendet",
+    "unclaimed": "Noch frei",
+    "claimedBy": "Beansprucht von {player}",
+    "cost": "Baukosten pro Stufe",
+    "requirement": "Voraussetzung"
+  },
+  "resources": {
+    "brick": "Lehm",
+    "lumber": "Holz",
+    "ore": "Erz",
+    "grain": "Getreide",
+    "wool": "Wolle",
+    "gold": "Gold",
+    "cloth": "Tuch",
+    "desert": "Wüste",
+    "sea": "Meer",
+    "fog": "Nebel"
+  },
+  "ports": {
+    "generic": "3:1 Hafen",
+    "brick": "2:1 Lehmhafen",
+    "lumber": "2:1 Holzhafen",
+    "ore": "2:1 Erzhafen",
+    "grain": "2:1 Getreidehafen",
+    "wool": "2:1 Wollehafen",
+    "rate": "{ratio}:1",
+    "harborToken": "Hafenplättchen"
+  },
+  "devCards": {
+    "title": "Entwicklungskarten",
+    "deckRemaining": "{count} im Stapel",
+    "buy": "Entwicklungskarte kaufen",
+    "play": "Ausspielen",
+    "playedThisTurn": "In diesem Zug bereits eine Karte gespielt",
+    "empty": "Du hältst noch keine Entwicklungskarten.",
+    "knight": {
+      "title": "Ritter",
+      "short": "Ritter",
+      "description": "Versetze den Räuber oder Seeräuber und ziehe 1 Rohstoff (oder rüste bei den Pirateninseln ein Kriegsschiff aus)."
+    },
+    "victory_point": {
+      "title": "Siegpunkt",
+      "short": "Siegpunkt",
+      "description": "Zählt sofort verdeckt als +1 Siegpunkt für deinen Sieg."
+    },
+    "road_building": {
+      "title": "Straßenbau",
+      "short": "Straßenbau",
+      "description": "Baue sofort bis zu 2 Straßen oder Schiffe kostenlos."
+    },
+    "year_of_plenty": {
+      "title": "Erfindung",
+      "short": "Erfindung",
+      "description": "Nimm 2 beliebige Rohstoffe deiner Wahl aus der Bank."
+    },
+    "monopoly": {
+      "title": "Monopol",
+      "short": "Monopol",
+      "description": "Wähle 1 Rohstoffart — alle Mitspieler müssen dir sämtliche Karten dieser Art abgeben."
+    },
+    "blocked": {
+      "fresh": "Erst ab dem nächsten Zug spielbar",
+      "turn_limit": "Nur 1 Entwicklungskarte pro Zug",
+      "no_road_target": "Kein freier Bauplatz für Straßen oder Schiffe",
+      "passive": "Zählt automatisch als Siegpunkt",
+      "scenario": "Derzeit kein umrüstbares Schiff verfügbar"
+    }
+  },
+  "phases": {
+    "room": {
+      "title": "Spielraum",
+      "hint": "Warte auf den Start der Partie."
+    },
+    "scenario_setup": {
+      "title": "Weltaufbau",
+      "hint": "Gestaltet gemeinsam Felder, Zahlenchips und Häfen für die Neue Welt."
+    },
+    "setup_forward": {
+      "title": "Gründung (Hinrunde)",
+      "hint": "Setze eine Start-Siedlung und eine angrenzende Straße oder ein Schiff."
+    },
+    "setup_reverse": {
+      "title": "Gründung (Rückrunde)",
+      "hint": "Setze deine nächste Siedlung — sie liefert deine ersten Startrohstoffe."
+    },
+    "turn_roll": {
+      "title": "Würfelphase",
+      "hint": "Würfle für Rohstofferträge oder spiele vor dem Wurf eine Entwicklungskarte."
+    },
+    "turn_action": {
+      "title": "Handels- & Bauphase",
+      "hint": "Handle mit Spielern oder Häfen, baue aus oder beende deinen Zug."
+    },
+    "special_build": {
+      "title": "Sonderbauphase",
+      "hint": "Baue Straßen, Schiffe, Siedlungen, Städte oder kaufe Entwicklungskarten."
+    },
+    "paired_player_action": {
+      "title": "Zweierzug",
+      "hint": "Baue aus, bewege ein Schiff, nutze Seehandel oder spiele Entwicklungskarten."
+    },
+    "robber_interrupt": {
+      "title": "Räuber-Ereignis",
+      "hint": "Karten abgeben und anschließend Räuber oder Seeräuber versetzen."
+    },
+    "game_over": {
+      "title": "Partie beendet",
+      "hint": "Ein Siedler hat das Ziel erreicht!"
+    }
+  },
+  "hud": {
+    "yourTurn": "Du bist am Zug",
+    "waitingFor": "{player} ist am Zug",
+    "turnNumber": "Zug {turn}",
+    "bank": "Bank",
+    "hand": "Deine Hand",
+    "victoryPoints": "{points} / {target} SP",
+    "longestRoad": "Längste Handelsroute",
+    "largestArmy": "Größte Rittermacht",
+    "routeLength": "Route {length}",
+    "ships": "Schiffe",
+    "warships": "Kriegsschiffe",
+    "cloth": "Tuch",
+    "harborTokens": "Häfen",
+    "wonderProgress": "Wunder {progress}/4",
+    "tickerTitle": "Chronik",
+    "diceResult": "Wurf: {total}",
+    "cameraReset": "Ansicht zurücksetzen",
+    "audioMute": "Stummschalten",
+    "audioUnmute": "Ton einschalten",
+    "disconnectCountdown": "Getrennt ({seconds}s)",
+    "roadBuildingRemaining": "Straßenbau: noch {count} freie Route(n)",
+    "cardsInHand": "{count} Karten",
+    "devCardCount": "{count} Entw."
+  },
+  "actions": {
+    "rollDice": "Würfeln",
+    "endTurn": "Zug beenden",
+    "buildRoad": "Straße",
+    "buildShip": "Schiff",
+    "moveShip": "Schiff versetzen",
+    "buildSettlement": "Siedlung",
+    "buildCity": "Stadt",
+    "buyDevCard": "Entwicklung",
+    "trade": "Handel",
+    "cancelMode": "Auswahl abbrechen",
+    "finishRoadBuilding": "Straßenbau beenden",
+    "attackFortress": "Festung angreifen",
+    "claimWonder": "Wunder sichern",
+    "buildWonder": "Wunder ausbauen",
+    "placePortToken": "Hafen platzieren",
+    "playKnight": "Ritter spielen",
+    "playRoadBuilding": "Straßenbau spielen",
+    "playYearOfPlenty": "Erfindung spielen",
+    "playMonopoly": "Monopol spielen",
+    "convertWarship": "Kriegsschiff rüsten",
+    "selectTarget": "Ziel wählen",
+    "confirm": "Ausführen"
+  },
+  "prompts": {
+    "gold": {
+      "title": "Goldfund wählen",
+      "subtitle": "Wähle {count} beliebige Rohstoffkarte(n) aus der Bank.",
+      "remaining": "Noch {remaining} von {total} offen",
+      "sources": {
+        "gold_tile": "Goldfluss-Ertrag",
+        "pirate_fleet_reward": "Beute nach siegreicher Seeschlacht",
+        "setup_gold": "Startrohstoff vom Goldfluss",
+        "fog_gold": "Goldfluss im Nebel entdeckt"
+      },
+      "submit": "Rohstoffe nehmen"
+    },
+    "discard": {
+      "title": "Karten abgeben (7 gewürfelt)",
+      "subtitle": "Du hast mehr als 7 Rohstoffe und musst genau {count} Karte(n) abwerfen.",
+      "waitingForOthers": "Warte darauf, dass andere Spieler ihre überzähligen Karten abgeben…",
+      "selectedProgress": "{selected} / {required} gewählt",
+      "submit": "Auswahl abgeben"
+    },
+    "robber": {
+      "title": "Räuber oder Seeräuber versetzen",
+      "subtitle": "Klicke ein hervorgehobenes Landfeld für den Räuber oder ein Seefeld für den Seeräuber an.",
+      "moveRobber": "Räuber (Land)",
+      "movePirate": "Seeräuber (See)",
+      "moveToFrame": "Seeräuber vom Feld nehmen",
+      "choosePiece": "Figur wählen",
+      "stealFrom": "Von wem möchtest du ziehen?",
+      "stealPrompt": "Wähle einen betroffenen Mitspieler als Ziel.",
+      "skipSteal": "Ohne Raub versetzen"
+    },
+    "pirate": {
+      "title": "Seeräuber-Beute wählen",
+      "subtitle": "Wähle, ob du eine Rohstoffkarte oder ein Tuch-Plättchen rauben möchtest.",
+      "stealResource": "Zufälliger Rohstoff",
+      "stealCloth": "1 Tuch rauben",
+      "chooseStealType": "Beuteart",
+      "sevenStealTitle": "Seeräuber-Beute bei einer 7",
+      "sevenStealSubtitle": "Wähle einen Mitspieler, um eine zufällige Rohstoffkarte zu ziehen."
+    },
+    "steal": {
+      "title": "Mitspieler bestehlen",
+      "subtitle": "Wähle einen Spieler, um 1 zufällige Karte zu ziehen.",
+      "targetCards": "{count} Handkarten",
+      "confirm": "Karte ziehen"
+    },
+    "coastal": {
+      "title": "Küstenkante: Straße oder Schiff?",
+      "subtitle": "An dieser Küste kannst du entweder eine Straße oder ein Schiff bauen.",
+      "buildRoad": "Straße bauen",
+      "buildShip": "Schiff bauen"
+    },
+    "portToken": {
+      "title": "Hafenplättchen anlegen",
+      "subtitle": "Wähle ein gewonnenes Hafenplättchen und klicke eine freie Küste deiner Siedlung an.",
+      "selectPort": "Hafen auswählen",
+      "placeOnCoast": "An hervorgehobener Küste platzieren",
+      "requiredNotice": "Platziere dein Hafenplättchen, bevor du deinen Zug beendest."
+    },
+    "newWorld": {
+      "title": "Weltaufbau: Neue Welt",
+      "subtitle": "Legt gemeinsam Landschaften, Zahlenchips und Häfen und meldet euch bereit.",
+      "stages": {
+        "tiles": "1. Landschaften legen",
+        "tokens": "2. Zahlenchips setzen",
+        "ports": "3. Häfen verteilen",
+        "ready": "4. Bereit zum Start"
+      },
+      "paletteTiles": "Verfügbare Felder",
+      "paletteTokens": "Verfügbare Zahlenchips",
+      "palettePorts": "Verfügbare Häfen",
+      "clearTile": "Feld leeren",
+      "clearToken": "Zahl entfernen",
+      "clearPort": "Hafen entfernen",
+      "readyButton": "Welt bestätigen",
+      "unreadyButton": "Weiter bearbeiten",
+      "waitingPlayers": "Warte auf Bestätigung der übrigen Spieler…",
+      "playersReady": "{ready} / {total} bereit",
+      "validationHint": "Hinweis"
+    },
+    "yearOfPlenty": {
+      "title": "Erfindung ausspielen",
+      "subtitle": "Wähle 2 beliebige Rohstoffe aus der Bank.",
+      "pickTwo": "{selected} / 2 gewählt",
+      "confirm": "Rohstoffe erhalten"
+    },
+    "monopoly": {
+      "title": "Monopol ausspielen",
+      "subtitle": "Wähle 1 Rohstoffart, die alle Mitspieler an dich abgeben müssen.",
+      "pickResource": "Rohstoff wählen",
+      "confirm": "Monopol ausrufen"
+    },
+    "fortress": {
+      "title": "Piratenfestung angreifen",
+      "subtitle": "Deine Kriegsschiffe greifen deine farblich passende Piratenfestung an.",
+      "strengthHint": "Kriegsschiffe auf deiner Route: {count}",
+      "attackNow": "Angriff befehlen"
+    },
+    "wonder": {
+      "title": "Weltwunder von Catan",
+      "subtitle": "Beanspruche ein freies Weltwunder oder baue deine nächste Stufe.",
+      "claimAction": "Bauplatz beanspruchen",
+      "upgradeAction": "Nächste Stufe bauen"
+    }
+  },
+  "trade": {
+    "title": "Handelskontor",
+    "tabPlayers": "Spielerhandel",
+    "tabMaritime": "Seehandel & Bank",
+    "give": "Du gibst",
+    "want": "Du wünschst",
+    "targetAll": "Alle Mitspieler",
+    "targetPlayer": "Nur {player}",
+    "sendOffer": "Angebot senden",
+    "activeOffers": "Laufende Angebote",
+    "incomingOffers": "Eingehende Angebote",
+    "outgoingOffers": "Eigene Angebote",
+    "noOffers": "Derzeit liegen keine Handelsangebote vor.",
+    "accept": "Annehmen",
+    "decline": "Ablehnen",
+    "withdraw": "Zurückziehen",
+    "counterOffer": "Gegenangebot",
+    "maritimeTitle": "Bank- & Hafenhandel",
+    "maritimeRate": "Kurs {ratio}:1",
+    "giveResource": "Abgeben",
+    "receiveResource": "Erhalten",
+    "executeMaritime": "Tausch ausführen",
+    "fromTo": "{from} → {to}",
+    "openToAll": "Offenes Angebot",
+    "bankStock": "Bankbestand: {count}"
+  },
+  "events": {
+    "starting_player_rolled": "{player} würfelt am höchsten und eröffnet die Partie.",
+    "match_started": "Die Partie beginnt! {player} macht den ersten Zug.",
+    "beginner_setup_applied": "Die Einsteiger-Aufstellung wurde aufgebaut.",
+    "initial_settlement_placed": "{player} gründet eine Start-Siedlung.",
+    "initial_road_placed_road": "{player} legt eine Start-Straße.",
+    "initial_road_placed_ship": "{player} lässt ein Start-Schiff zu Wasser.",
+    "initial_resources_granted": "{player} erhält Startrohstoffe: {resources}.",
+    "resources_discarded": "{player} wirft {count} Rohstoffkarte(n) ab.",
+    "dice_rolled": "{player} würfelt {d1} + {d2} = {total}.",
+    "resources_distributed": "Wurf {roll}: Erträge ausgeschüttet ({summary}).",
+    "resources_distributed_none": "Wurf {roll}: Keine Rohstoffe ausgeschüttet.",
+    "resources_distributed_blocked": "Wurf {roll}: Bank leer für {blocked}.",
+    "road_built": "{player} baut eine Straße.",
+    "road_built_free": "{player} baut eine kostenlose Straße.",
+    "ship_built": "{player} baut ein Schiff.",
+    "ship_built_free": "{player} baut ein kostenloses Schiff.",
+    "ship_built_warship": "{player} rüstet ein Kriegsschiff aus.",
+    "ship_moved": "{player} versetzt ein Schiff auf eine neue Seeroute.",
+    "settlement_built": "{player} gründet eine neue Siedlung.",
+    "city_built": "{player} baut eine Siedlung zur Stadt aus.",
+    "development_card_bought": "{player} erwirbt eine Entwicklungskarte ({remaining} übrig).",
+    "development_card_played_knight": "{player} spielt eine Ritterkarte.",
+    "development_card_played_road_building": "{player} spielt Straßenbau.",
+    "development_card_played_year_of_plenty": "{player} spielt Erfindung ({r1}, {r2}).",
+    "development_card_played_monopoly": "{player} ruft Monopol auf {resource} aus (+{total}).",
+    "robber_moved": "{player} versetzt den Räuber.",
+    "robber_moved_stole": "{player} versetzt den Räuber und zieht eine Karte von {target}.",
+    "pirate_moved": "{player} verlegt den Seeräuber.",
+    "pirate_moved_frame": "{player} zieht den Seeräuber vom Spielplan zurück.",
+    "pirate_moved_stole_resource": "{player} verlegt den Seeräuber und kapert einen Rohstoff von {target}.",
+    "pirate_moved_stole_cloth": "{player} verlegt den Seeräuber und erbeutet 1 Tuch von {target}.",
+    "pirate_fleet_moved": "Die Piratenflotte segelt {distance} Felder weiter (Stärke {strength}).",
+    "pirate_fleet_attacked_won": "{player} schlägt die Piratenflotte ({playerStrength} vs. {pirateStrength}) und wählt 1 Rohstoff!",
+    "pirate_fleet_attacked_lost": "Die Piratenflotte plündert {player} ({pirateStrength} vs. {playerStrength}): {discardCount} Karte(n) verloren.",
+    "pirate_fleet_attacked_tied": "Unentschieden auf See: {player} wehrt die Piratenflotte ab ({playerStrength} vs. {pirateStrength}).",
+    "pirate_seven_stolen": "{player} zieht bei einer 7 eine Karte von {target}.",
+    "warship_converted": "{player} rüstet ein Schiff zum Kriegsschiff auf.",
+    "fog_tile_revealed_sea": "{player} lüftet den Nebel: offenes Meer.",
+    "fog_tile_revealed_land": "{player} entdeckt {terrain} ({token}) im Nebel!",
+    "fog_tile_revealed_land_no_token": "{player} entdeckt {terrain} im Nebel!",
+    "fog_tile_revealed_gold": "{player} entdeckt einen Goldfluss ({token}) im Nebel!",
+    "gold_resource_chosen": "{player} wählt vom Goldfluss: {resources}.",
+    "scenario_setup_completed": "Die Neue Welt ist bereit — die Gründung beginnt!",
+    "harbor_token_placed": "{player} errichtet einen {port}.",
+    "scenario_reward_claimed_forgotten_tribe_vp": "{player} birgt +1 Siegpunkt vom vergessenen Stamm!",
+    "scenario_reward_claimed_forgotten_tribe_development": "{player} findet eine Entwicklungskarte des vergessenen Stammes!",
+    "scenario_reward_claimed_forgotten_tribe_port": "{player} gewinnt ein Hafenplättchen des vergessenen Stammes!",
+    "scenario_reward_claimed_cloth_village": "{player} eröffnet Tuchhandel mit einem Catanier-Dorf (+1 Tuch).",
+    "scenario_reward_claimed_island_reward_1": "{player} besiedelt eine neue Insel (+1 SP)!",
+    "scenario_reward_claimed_island_reward_2": "{player} besiedelt eine fremde Insel (+2 SP)!",
+    "wonder_claimed": "{player} beansprucht das Weltwunder „{wonder}“.",
+    "wonder_level_built": "{player} errichtet Stufe {level} von „{wonder}“.",
+    "fortress_attacked_won": "{player} durchbricht die Piratenfestung (Wurf {strength})!",
+    "fortress_attacked_lost": "Der Angriff von {player} auf die Festung scheitert (Wurf {strength}).",
+    "trade_offered": "{player} stellt ein Handelsangebot an alle.",
+    "trade_offered_target": "{player} sendet ein Handelsangebot an {target}.",
+    "trade_completed": "{player} und {from} schließen einen Handel ab.",
+    "trade_declined": "{player} lehnt ein Handelsangebot ab.",
+    "trade_cancelled": "{player} zieht ein Handelsangebot zurück.",
+    "maritime_trade": "{player} tauscht {giveCount} {give} gegen {receive} über See.",
+    "special_build_started": "Sonderbauphase: {player} darf jetzt bauen.",
+    "paired_player_started": "Zweierzug: {player} ist jetzt an der Reihe.",
+    "turn_ended": "Zug {turn}: {player} ist am Zug.",
+    "longest_road_awarded": "{player} übernimmt die Längste Handelsstraße (Länge {length}).",
+    "longest_road_lost": "{player} verliert die Längste Handelsstraße.",
+    "largest_army_awarded": "{player} übernimmt die Größte Rittermacht ({knights} Ritter).",
+    "largest_army_lost": "{player} verliert die Größte Rittermacht.",
+    "game_won": "{player} gewinnt die Partie mit {victoryPoints} Siegpunkten!"
+  },
+  "victory": {
+    "title": "Sieg auf hoher See!",
+    "subtitle": "Die Chronik dieser Expedition ist geschrieben.",
+    "winnerBanner": "{player} triumphiert mit {points} Siegpunkten!",
+    "youWon": "Herzlichen Glückwunsch — du hast gewonnen!",
+    "standings": "Abschlusstabelle",
+    "stats": {
+      "vp": "Siegpunkte",
+      "settlements": "Siedlungen",
+      "cities": "Städte",
+      "roads": "Straßen",
+      "ships": "Schiffe",
+      "warships": "Kriegsschiffe",
+      "knights": "Ritter",
+      "cloth": "Tuch",
+      "wonders": "Wunderstufe",
+      "routeLength": "Längste Route"
+    },
+    "backToLobby": "Zurück zum Hafenplatz",
+    "backToRoom": "Zurück in den Raum",
+    "playAgain": "Neue Runde starten"
+  },
+  "settings": {
+    "title": "Einstellungen",
+    "audioSection": "Klang & Musik",
+    "masterVolume": "Gesamtlautstärke",
+    "musicVolume": "Musik",
+    "sfxVolume": "Effekte",
+    "muteAll": "Alles stummschalten",
+    "soundtrack": "Soundtrack",
+    "nowPlaying": "Aktueller Titel",
+    "playMusic": "Musik abspielen",
+    "pauseMusic": "Musik pausieren",
+    "nextTrack": "Nächster Titel",
+    "prevTrack": "Vorheriger Titel",
+    "graphicsSection": "Grafik & Darstellung",
+    "qualityTier": "Grafikqualität",
+    "quality": {
+      "low": "Sparsam",
+      "medium": "Ausgewogen",
+      "high": "Hoch",
+      "ultra": "Brillant"
+    },
+    "cameraSection": "Kamera",
+    "cameraPreset": "Kamerawinkel",
+    "camera": {
+      "isometric": "Tischperspektive",
+      "tactical": "Übersicht (Draufsicht)",
+      "dramatic": "Horizontblick"
+    },
+    "interfaceSection": "Oberfläche & Steuerung",
+    "language": "Sprache",
+    "languageDe": "Deutsch",
+    "languageEn": "English",
+    "haptics": "Taktiles Feedback",
+    "hapticsHint": "Kurze, dezente Impulse bei Bau, Würfelwurf und Ereignissen.",
+    "showHotkeys": "Tastenkürzel anzeigen",
+    "showHotkeysHint": "Blendet kleine Kürzel auf den Aktionsknöpfen ein."
+  },
+  "codex": {
+    "title": "Siedler- & Seefahrer-Regelbuch",
+    "subtitle": "Baukosten, Sonderregeln und Szenario-Überblick auf einen Blick.",
+    "tabs": {
+      "basics": "Grundlagen",
+      "costs": "Baukosten",
+      "scenarios": "Szenarien",
+      "wonders": "Weltwunder",
+      "controls": "Steuerung"
+    },
+    "costsTitle": "Baukosten-Übersicht",
+    "controlsTitle": "Tischsteuerung & Kürzel",
+    "seafarersTitle": "Seefahrer-Regeln",
+    "scenarioRulesTitle": "Szenario-Leitfaden",
+    "victoryGoal": "Siegbedingung",
+    "basics": {
+      "turnFlow": "Jeder Zug beginnt mit dem Würfelwurf. Bei einer 7 werfen Spieler mit mehr als 7 Karten die Hälfte ab, danach wird der Räuber oder Seeräuber versetzt.",
+      "routes": "Straßen verbinden Landkreuzungen, Schiffe verbinden See- und Küstenkanten. Ein Übergang zwischen Straße und Schiff erfordert eine eigene Siedlung oder Stadt.",
+      "shipMove": "Einmal pro Zug darfst du das offene Ende einer eigenen Schiffsroute versetzen — außer das Schiff wurde im selben Zug gebaut oder wird vom Seeräuber blockiert.",
+      "trade": "Handle frei mit dem aktiven Spieler oder nutze 4:1-Bankhandel (3:1 bzw. 2:1 mit eigenen Häfen)."
+    },
+    "keyBindings": {
+      "roll": "Leertaste — Würfeln",
+      "endTurn": "E — Zug beenden",
+      "road": "1 — Straße bauen",
+      "ship": "2 — Schiff bauen",
+      "settlement": "3 — Siedlung bauen",
+      "city": "4 — Stadt ausbauen",
+      "trade": "T — Handelskontor öffnen",
+      "cancel": "Esc — Auswahl oder Fenster schließen",
+      "camera": "Rechtsklick / Ziehen — Drehen & Schwenken, Mausrad — Zoomen"
+    }
+  },
+  "admin": {
+    "title": "Verwaltung",
+    "subtitle": "Benutzerkonten, Spielräume und laufende Partien verwalten.",
+    "tabs": {
+      "users": "Benutzer",
+      "rooms": "Räume",
+      "matches": "Partien"
+    },
+    "createUser": "Benutzer anlegen",
+    "editUser": "Bearbeiten",
+    "deleteUser": "Löschen",
+    "confirmDeleteUser": "Benutzer {username} wirklich dauerhaft löschen?",
+    "roleUser": "Spieler",
+    "roleAdmin": "Administrator",
+    "closeRoom": "Raum schließen",
+    "deleteMatch": "Partie abbrechen",
+    "resetMatch": "In Raum zurücksetzen",
+    "noUsers": "Keine Benutzer gefunden.",
+    "noRooms": "Keine aktiven Räume.",
+    "noMatches": "Keine aktiven Partien.",
+    "createdAt": "Erstellt",
+    "updatedAt": "Aktualisiert",
+    "status": "Status",
+    "actions": "Aktionen"
+  },
+  "errors": {
+    "generic": {
+      "unknown": "Es ist ein unerwarteter Fehler aufgetreten.",
+      "internal": "Interner Serverfehler. Bitte versuche es gleich erneut."
+    },
+    "validation": {
+      "invalid_input": "Ungültige Eingabe. Bitte prüfe deine Angaben.",
+      "username_too_short": "Der Benutzername muss mindestens {minimum} Zeichen lang sein.",
+      "username_too_long": "Der Benutzername darf höchstens {maximum} Zeichen lang sein.",
+      "username_invalid": "Ungültiger Benutzername.",
+      "username_invalid_characters": "Der Benutzername darf nur Buchstaben und Ziffern enthalten.",
+      "password_too_short": "Das Passwort muss mindestens {minimum} Zeichen lang sein.",
+      "password_too_long": "Das Passwort darf höchstens {maximum} Zeichen lang sein.",
+      "seat_invalid": "Ungültiger Sitzplatz gewählt.",
+      "ready_invalid": "Ungültiger Bereit-Status.",
+      "room_settings_required": "Bitte wähle mindestens eine Einstellung zum Ändern aus.",
+      "starting_player_settings_required": "Bitte gib gültige Startspieler-Einstellungen an.",
+      "user_update_required": "Bitte ändere mindestens ein Feld des Benutzerkontos."
+    },
+    "auth": {
+      "username_taken": "Dieser Benutzername ist bereits vergeben.",
+      "invalid_credentials": "Benutzername oder Passwort stimmt nicht.",
+      "not_authenticated": "Bitte melde dich an, um fortzufahren.",
+      "admin_required": "Für diesen Bereich sind Administratorrechte erforderlich.",
+      "user_not_found": "Benutzerkonto wurde nicht gefunden.",
+      "recaptcha_token_missing": "Bitte bestätige zuerst die Sicherheitsprüfung.",
+      "recaptcha_verification_failed": "Die Sicherheitsprüfung konnte nicht bestätigt werden. Bitte versuche es erneut."
+    },
+    "admin": {
+      "user_not_found": "Das ausgewählte Benutzerkonto wurde nicht gefunden.",
+      "last_admin_role_required": "Der letzte Administrator kann nicht herabgestuft werden.",
+      "cannot_delete_current_admin": "Du kannst dein eigenes aktives Administratorkonto nicht löschen.",
+      "last_admin_delete_forbidden": "Das letzte Administratorkonto darf nicht gelöscht werden."
+    },
+    "room": {
+      "not_found": "Dieser Raum existiert nicht oder wurde geschlossen.",
+      "closed_to_new_players": "Dieser Raum nimmt keine neuen Spieler mehr auf.",
+      "no_free_seat": "In diesem Raum ist kein Platz mehr frei.",
+      "leave_requires_reconnect": "Während einer laufenden Partie kannst du den Raum nicht verlassen.",
+      "kick_only_in_lobby": "Spieler können nur vor Spielbeginn entfernt werden.",
+      "kick_only_host": "Nur der Gastgeber darf Spieler aus dem Raum entfernen.",
+      "kick_self_forbidden": "Du kannst dich nicht selbst entfernen.",
+      "player_not_in_room": "Dieser Spieler befindet sich nicht im Raum.",
+      "ready_after_start_forbidden": "Der Bereit-Status kann nach Spielbeginn nicht mehr geändert werden.",
+      "ready_requires_seat": "Du benötigst zuerst einen Sitzplatz im Raum.",
+      "settings_only_host": "Nur der Gastgeber darf die Raumeinstellungen ändern.",
+      "settings_only_in_lobby": "Einstellungen können nur im offenen Raum geändert werden.",
+      "manual_start_player_only": "Ein fester Startplatz erfordert den Modus „Festgelegt“.",
+      "start_player_not_in_room": "Der gewählte Startspieler ist nicht im Raum besetzt.",
+      "start_only_owner": "Nur der Gastgeber kann die Partie starten.",
+      "match_already_active": "In diesem Raum läuft bereits eine Partie.",
+      "invalid_player_count": "Es müssen zwischen 3 und 6 Spieler im Raum sitzen.",
+      "all_players_must_be_ready": "Alle Spieler müssen bereit gemeldet sein."
+    },
+    "match": {
+      "not_found": "Diese Partie wurde nicht gefunden.",
+      "player_not_in_match": "Du bist kein Teilnehmer dieser Partie.",
+      "terminated": {
+        "admin_removed_user": "Die Partie wurde beendet, da {username} von der Verwaltung entfernt wurde.",
+        "admin_stopped": "Die Partie wurde von einem Administrator beendet.",
+        "admin_repair": "Die Partie wurde zu Wartungszwecken in den Raum zurückgesetzt.",
+        "schema_mismatch": "Die Partie wurde nach einem Regel-Update in den Raum zurückgesetzt.",
+        "player_evicted": "Die Partie wurde beendet, weil ein Spieler dauerhaft getrennt war.",
+        "player_evicted_named": "Die Partie wurde beendet, weil {username} dauerhaft getrennt war."
+      }
+    },
+    "game": {
+      "already_over": "Diese Partie ist bereits beendet.",
+      "gold_selection_pending": "Zuerst muss noch eine offene Goldfluss-Auswahl abgeschlossen werden.",
+      "pending_development_effect": "Bitte schließe zuerst die laufende Straßenbau-Karte ab.",
+      "action_phase_not_allowed": "Diese Aktion ist in der aktuellen Spielphase nicht möglich.",
+      "unknown_action": "Unbekannte Spielaktion ({actionType}).",
+      "starting_player_unresolved": "Der Startspieler konnte nicht bestimmt werden.",
+      "initial_settlement_not_expected": "Jetzt wird keine Start-Siedlung erwartet.",
+      "initial_settlement_not_allowed": "Auf dieser Kreuzung darf keine Start-Siedlung gegründet werden.",
+      "initial_road_not_expected": "Jetzt wird keine Start-Straße oder kein Start-Schiff erwartet.",
+      "initial_road_not_allowed": "An diese Kante darf keine Start-Route angelegt werden.",
+      "robber_state_missing": "Der Räuber-Status fehlt.",
+      "discard_not_pending": "Du musst derzeit keine Karten abwerfen.",
+      "discard_invalid": "Bitte wähle exakt die erforderliche Anzahl eigener Karten zum Abwerfen.",
+      "ship_move_limit_reached": "Du hast in diesem Zug bereits ein Schiff versetzt.",
+      "ship_move_invalid": "Dieses Ziel ist für das ausgewählte Schiff nicht erreichbar.",
+      "ship_not_movable": "Dieses Schiff kann derzeit nicht versetzt werden.",
+      "cities_unavailable": "Alle deine 4 Städte stehen bereits auf dem Plan.",
+      "no_own_settlement": "Dort steht keine eigene Siedlung zum Ausbau.",
+      "development_deck_empty": "Der Stapel der Entwicklungskarten ist leer.",
+      "scenario_action_unavailable": "Diese Szenario-Aktion ist dort derzeit nicht verfügbar.",
+      "free_road_not_available": "Kein freier Bauplatz für Straßenbau vorhanden.",
+      "free_road_not_allowed": "Auf dieser Kante kann keine freie Route gebaut werden.",
+      "road_building_requires_one_road": "Setze mindestens eine Straße oder ein Schiff, bevor du Straßenbau beendest.",
+      "bank_cannot_pay": "Die Bank hat nicht genügend passende Rohstoffkarten vorrätig.",
+      "robber_state_inactive": "Der Räuber oder Seeräuber kann gerade nicht versetzt werden.",
+      "robber_unavailable": "In diesem Szenario gibt es keinen Land-Räuber.",
+      "robber_discard_first": "Zuerst müssen alle betroffenen Spieler Karten abwerfen.",
+      "robber_must_move": "Der Räuber muss auf ein anderes gültiges Landfeld versetzt werden.",
+      "robber_target_required": "Bitte wähle einen Mitspieler, von dem du ziehen möchtest.",
+      "robber_target_invalid": "Ungültiges Ziel für den Räuber.",
+      "pirate_must_move": "Der Seeräuber muss auf ein anderes gültiges Seefeld versetzt werden.",
+      "pirate_target_required": "Bitte wähle einen Mitspieler für den Seeräuber-Raub.",
+      "pirate_target_invalid": "Ungültiges Ziel für den Seeräuber.",
+      "pirate_steal_type_required": "Bitte wähle, ob du einen Rohstoff oder 1 Tuch rauben möchtest.",
+      "gold_selection_not_pending": "Du hast derzeit keine offene Goldfluss-Auswahl.",
+      "gold_selection_invalid": "Bitte wähle exakt die angegebene Anzahl gültiger Rohstoffe.",
+      "wonder_not_available": "Dieses Weltwunder ist nicht frei oder deine Voraussetzungen fehlen noch.",
+      "wonder_not_owned": "Du kannst nur dein eigenes, noch unvollendetes Weltwunder ausbauen.",
+      "fortress_not_available": "Diese Piratenfestung kann derzeit nicht angegriffen werden.",
+      "harbor_token_placement_required": "Platziere zuerst dein gewonnenes Hafenplättchen an einer eigenen Küstensiedlung.",
+      "roads_unavailable": "Alle deine 15 Straßen sind bereits verbaut.",
+      "ships_unavailable": "Alle deine 15 Schiffe sind bereits auf See.",
+      "road_occupied": "Diese Kante ist bereits belegt.",
+      "settlements_unavailable": "Alle verfügbaren Siedlungen sind bereits gebaut.",
+      "intersection_occupied": "Diese Kreuzung ist belegt oder zu nah an einer anderen Siedlung.",
+      "road_must_connect": "Eine Straße muss an dein Landnetz anschließen.",
+      "ship_must_connect": "Ein Schiff muss an deine Küste oder ein eigenes Schiff anschließen und darf nicht blockiert sein.",
+      "route_type_invalid": "Ungültiger Routentyp für diese Kante.",
+      "route_type_required": "Bitte wähle an dieser Küstenkante Straße oder Schiff.",
+      "settlement_requires_road": "Eine Siedlung muss an eine eigene Straße oder ein eigenes Schiff grenzen.",
+      "one_development_per_turn": "Pro Zug darfst du nur eine Entwicklungskarte ausspielen.",
+      "development_not_playable": "Diese Entwicklungskarte kann derzeit nicht gespielt werden.",
+      "resources_insufficient": "Du hast nicht genügend Rohstoffe für diese Aktion.",
+      "no_active_road_building": "Derzeit ist keine Straßenbau-Karte aktiv.",
+      "turn_other_player": "Du bist gerade nicht am Zug.",
+      "unknown_player": "Spieler wurde in dieser Partie nicht gefunden.",
+      "unknown_tile": "Ausgewähltes Feld wurde nicht gefunden.",
+      "unknown_vertex": "Ausgewählte Kreuzung wurde nicht gefunden.",
+      "unknown_edge": "Ausgewählte Kante wurde nicht gefunden.",
+      "scenario_setup_tiles_remaining": "Es müssen zuerst alle Landschafts- und Meerfelder gelegt werden.",
+      "scenario_setup_tokens_remaining": "Es fehlen noch Zahlenchips auf einigen Rohstofffeldern.",
+      "scenario_setup_ports_remaining": "Es müssen noch alle Hafenplättchen an der Küste verteilt werden.",
+      "scenario_setup_gold_red_number": "Auf Goldfluss-Feldern dürfen keine roten Zahlen (6 oder 8) liegen.",
+      "scenario_setup_red_numbers_adjacent": "Rote Zahlen (6 und 8) dürfen nicht direkt nebeneinander liegen.",
+      "scenario_setup_pool_empty": "Von dieser Art sind keine weiteren Plättchen im Vorrat.",
+      "scenario_setup_not_ready": "Der Weltaufbau ist noch nicht vollständig gültig."
+    },
+    "trade": {
+      "resources_unavailable": "Du besitzt nicht alle angebotenen Rohstoffe.",
+      "empty": "Ein Handelsangebot darf nicht leer sein.",
+      "self_forbidden": "Du kannst nicht mit dir selbst handeln.",
+      "partner_invalid": "Ungültiger Handelspartner.",
+      "active_player_self_target_forbidden": "Du kannst kein Angebot an dich selbst richten.",
+      "counter_must_target_active_player": "Gegenangebote können nur an den aktiven Spieler gesendet werden.",
+      "inactive": "Dieses Handelsangebot ist nicht mehr gültig.",
+      "cannot_accept": "Du kannst dieses Handelsangebot nicht annehmen.",
+      "insufficient_resources": "Einer der Handelspartner hat nicht mehr genügend Rohstoffe.",
+      "cannot_decline": "Du kannst dieses Handelsangebot nicht ablehnen.",
+      "only_offer_owner_can_withdraw": "Nur der Ersteller darf ein Angebot zurückziehen.",
+      "harbor_rate_invalid": "Die abgegebene Menge entspricht nicht deinem aktuellen Handelskurs.",
+      "harbor_distribution_invalid": "Die gewünschten Rohstoffe passen nicht zur abgegebenen Menge.",
+      "receive_required": "Bitte wähle mindestens einen gewünschten Rohstoff.",
+      "resources_must_differ": "Du kannst keinen Rohstoff gegen dieselbe Sorte tauschen.",
+      "maritime_not_possible": "Seehandel derzeit nicht möglich — Rohstoffe oder Bankbestand reichen nicht aus."
+    }
+  }
+}

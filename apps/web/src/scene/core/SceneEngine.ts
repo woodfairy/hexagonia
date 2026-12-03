@@ -1,0 +1,1969 @@
+import * as THREE from "three";
+import {
+  PIRATE_FRAME_TILE_ID,
+  type BoardSiteView,
+  type BoardView,
+  type EdgeView,
+  type MatchEvent,
+  type MatchSnapshot,
+  type PlayerColor,
+  type RouteType,
+  type ScenarioId,
+  type TileTerrain,
+  type TileView,
+  type VertexView
+} from "@hexagonia/shared";
+import {
+  BUILDING_BASE_Y,
+  HEX_RADIUS,
+  LAND_SURFACE_Y,
+  PLAYER_PALETTES,
+  QUALITY_PROFILES,
+  ROAD_SURFACE_Y,
+  SHIP_WATER_Y,
+  WATER_LEVEL_Y,
+  boardToWorld,
+  computeBoardOrigin,
+  type AnimatedTileUpdater,
+  type BiomeFactoryContract,
+  type BoardHighlights,
+  type BoardOrigin,
+  type EffectsManagerContract,
+  type PickTargetData,
+  type PieceFactoryContract,
+  type QualityProfile,
+  type SceneInteractionCallbacks,
+  type SceneModeConfig,
+  type ShowcaseBoardData,
+  type WorldEntitiesContract,
+  type WorldPoint2D
+} from "../artSpec";
+import type { CameraRequest } from "../../state/hudStore";
+import type { CameraPreset, QualityTier } from "../../state/settingsStore";
+import { createBiomeFactory } from "../terrain/BiomeFactory";
+import { TokenAndFrameFactory, type TokenHandle } from "../terrain/TokenAndFrame";
+import { OceanAndSky } from "./OceanAndSky";
+import { CameraRig } from "./CameraRig";
+import { DiceTray3D } from "./DiceTray3D";
+import { createPieceFactory } from "../models/PieceFactory";
+import { createWorldEntities } from "../models/WorldEntities";
+import { createEffectsManager } from "../animations/EffectsManager";
+import {
+  createLandingArchipelagoBoard,
+  createScenarioPreviewBoard,
+  createShowcaseBoardData
+} from "../models/ShowcaseBoard";
+
+interface TileEntry {
+  terrainKey: string;
+  tokenValue: number | null;
+  hidden: boolean;
+  group: THREE.Group;
+  updater?: AnimatedTileUpdater;
+  tokenHandle?: TokenHandle;
+  worldX: number;
+  worldZ: number;
+}
+
+interface RouteEntry {
+  key: string;
+  group: THREE.Group;
+  ownerId: string;
+  color: PlayerColor;
+  routeType: RouteType;
+  worldPos: THREE.Vector3;
+  baseY: number;
+  bobPhase: number;
+}
+
+interface BuildingEntry {
+  key: string;
+  group: THREE.Group;
+}
+
+interface SiteEntry {
+  key: string;
+  type: BoardSiteView["type"];
+  progress: number;
+  pirateLairCount: number;
+  captured: boolean;
+  group: THREE.Group;
+}
+
+interface MarkerEntry {
+  key: string;
+  group: THREE.Group;
+}
+
+interface PortEntry {
+  key: string;
+  group: THREE.Group;
+}
+
+interface GhostAnimEntry {
+  pickKey: string;
+  group: THREE.Group;
+  baseY: number;
+  phase: number;
+  isRingOnly: boolean;
+}
+
+function extractBoard(data: BoardView | ShowcaseBoardData): BoardView {
+  return "board" in data ? data.board : data;
+}
+
+function extractPirateOnFrame(data: BoardView | ShowcaseBoardData): boolean {
+  return "pirateOnFrame" in data ? data.pirateOnFrame : false;
+}
+
+function disposeNonSharedTree(root: THREE.Object3D): void {
+  const geos = new Set<THREE.BufferGeometry>();
+  const mats = new Set<THREE.Material>();
+
+  root.traverse((node) => {
+    if (node instanceof THREE.Mesh || node instanceof THREE.Line || node instanceof THREE.Points) {
+      const geo = node.geometry;
+      if (geo && !geo.userData.shared) {
+        geos.add(geo);
+      }
+      const rawMat = node.material;
+      if (Array.isArray(rawMat)) {
+        for (const m of rawMat) {
+          if (m && !m.userData.shared) {
+            mats.add(m);
+          }
+        }
+      } else if (rawMat && !rawMat.userData.shared) {
+        mats.add(rawMat);
+      }
+    }
+  });
+
+  for (const geo of geos) {
+    geo.dispose();
+  }
+  for (const mat of mats) {
+    mat.dispose();
+  }
+}
+
+function getEffectiveTerrain(tile: TileView): TileTerrain | null {
+  if (tile.terrain === null) {
+    return null;
+  }
+  return tile.terrain ?? tile.resource;
+}
+
+function isLandTile(tile: TileView): boolean {
+  if (tile.kind === "fog" && tile.hidden) {
+    return false;
+  }
+  const terrain = getEffectiveTerrain(tile);
+  if (terrain === null || terrain === "sea") {
+    return false;
+  }
+  if (tile.kind === "sea" && tile.terrain === undefined) {
+    return false;
+  }
+  return true;
+}
+
+function computeTileTerrainKey(tile: TileView): string {
+  const terrainTag = tile.terrain === null ? "null" : (tile.terrain ?? tile.resource);
+  return `${tile.kind ?? "land"}|${terrainTag}|${tile.hidden ? 1 : 0}`;
+}
+
+function computeSiteKey(site: BoardSiteView): string {
+  switch (site.type) {
+    case "wonder":
+      return `wonder|${site.wonderId}|${site.claimed ? 1 : 0}|${site.progress}|${site.color ?? ""}`;
+    case "village":
+      return `village|${site.numberToken}|${site.clothSupply}|${site.color ?? ""}`;
+    case "fortress":
+      return `fortress|${site.pirateLairCount}|${site.captured ? 1 : 0}|${site.fortressColor ?? ""}`;
+    case "landing":
+      return `landing|${site.beachheadColor ?? ""}`;
+  }
+}
+
+function computeMarkerKey(marker: NonNullable<BoardView["scenarioMarkers"]>[number]): string {
+  const claimedSingle = "claimedByPlayerId" in marker ? (marker.claimedByPlayerId ?? "") : "";
+  const claimedMulti = "claimedByPlayerIds" in marker ? (marker.claimedByPlayerIds?.join(",") ?? "") : "";
+  const extra =
+    marker.type === "forgotten_tribe_port"
+      ? marker.portType
+      : marker.type === "wonder_block"
+        ? `${marker.marker}|${marker.wonderId ?? ""}`
+        : marker.type === "island_reward"
+          ? `${marker.rewardPoints}`
+          : "";
+  return `${marker.id}|${marker.type}|${extra}|${claimedSingle}|${claimedMulti}`;
+}
+
+function createHexHighlightRingGeometry(radius: number, thickness: number): THREE.ExtrudeGeometry {
+  const shape = new THREE.Shape();
+  for (let i = 0; i < 6; i += 1) {
+    const a = -Math.PI / 6 + (i * Math.PI) / 3;
+    const x = Math.cos(a) * radius;
+    const y = Math.sin(a) * radius;
+    if (i === 0) shape.moveTo(x, y);
+    else shape.lineTo(x, y);
+  }
+  shape.closePath();
+
+  const innerR = Math.max(0.1, radius - thickness);
+  const hole = new THREE.Path();
+  for (let i = 0; i < 6; i += 1) {
+    const a = -Math.PI / 6 + (i * Math.PI) / 3;
+    const x = Math.cos(a) * innerR;
+    const y = Math.sin(a) * innerR;
+    if (i === 0) hole.moveTo(x, y);
+    else hole.lineTo(x, y);
+  }
+  hole.closePath();
+  shape.holes.push(hole);
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.055,
+    bevelEnabled: false
+  });
+  geo.rotateX(-Math.PI / 2);
+  return geo;
+}
+
+function createHexColliderGeometry(radius: number): THREE.CircleGeometry {
+  const geo = new THREE.CircleGeometry(radius, 6);
+  geo.rotateX(-Math.PI / 2);
+  geo.rotateY(Math.PI / 6);
+  return geo;
+}
+
+/**
+ * Inspects a newly built edge model's local bounding box to detect whether its long axis
+ * runs along local X or local Z, and aligns it seamlessly along (dx, dz).
+ */
+function alignModelAlongEdge(obj: THREE.Object3D, dx: number, dz: number): void {
+  obj.rotation.set(0, 0, 0);
+  obj.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(obj);
+  const sizeX = box.max.x - box.min.x;
+  const sizeZ = box.max.z - box.min.z;
+
+  if (sizeX >= sizeZ) {
+    // Model length lies along local +X -> rotateY(atan2(-dz, dx)) maps (1,0,0) -> (dx, 0, dz)
+    obj.rotation.y = Math.atan2(-dz, dx);
+  } else {
+    // Model length lies along local +Z -> rotateY(atan2(dx, dz)) maps (0,0,1) -> (dx, 0, dz)
+    obj.rotation.y = Math.atan2(dx, dz);
+  }
+}
+
+export class SceneEngine {
+  private readonly container: HTMLElement;
+  private readonly callbacks: SceneInteractionCallbacks;
+
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly scene = new THREE.Scene();
+  private readonly camera: THREE.PerspectiveCamera;
+  private readonly oceanAndSky: OceanAndSky;
+  private readonly cameraRig: CameraRig;
+  private readonly diceTray: DiceTray3D;
+
+  private readonly biomeFactory: BiomeFactoryContract;
+  private readonly pieceFactory: PieceFactoryContract;
+  private readonly worldEntities: WorldEntitiesContract;
+  private readonly effects: EffectsManagerContract;
+  private readonly tokenAndFrame: TokenAndFrameFactory;
+
+  // Scene hierarchy layers
+  private readonly boardRoot = new THREE.Group();
+  private readonly tilesGroup = new THREE.Group();
+  private readonly portsGroup = new THREE.Group();
+  private readonly routesGroup = new THREE.Group();
+  private readonly buildingsGroup = new THREE.Group();
+  private readonly sitesGroup = new THREE.Group();
+  private readonly markersGroup = new THREE.Group();
+  private readonly occupantsGroup = new THREE.Group();
+  private readonly ghostsGroup = new THREE.Group();
+
+  // Incremental entity caches
+  private readonly tileEntries = new Map<string, TileEntry>();
+  private readonly portEntries = new Map<string, PortEntry>();
+  private readonly routeEntries = new Map<string, RouteEntry>();
+  private readonly buildingEntries = new Map<string, BuildingEntry>();
+  private readonly siteEntries = new Map<string, SiteEntry>();
+  private readonly markerEntries = new Map<string, MarkerEntry>();
+
+  // Occupants & nautical accents
+  private robberMesh: THREE.Group | null = null;
+  private robberTargetPos = new THREE.Vector3();
+  private robberHasPosition = false;
+
+  private pirateMesh: THREE.Group | null = null;
+  private pirateTargetPos = new THREE.Vector3();
+  private pirateHasPosition = false;
+  private pirateBlockadeRing: THREE.Group | null = null;
+
+  private pirateCoveContainer: THREE.Group | null = null;
+  private pirateCoveHalo: THREE.Mesh | null = null;
+  private compassRoseGroup: THREE.Group | null = null;
+  private compassBaseY = WATER_LEVEL_Y + 0.02;
+
+  // Shared engine highlight/collider assets
+  private readonly sharedGeos: THREE.BufferGeometry[] = [];
+  private readonly sharedMats: THREE.Material[] = [];
+  private readonly invisibleMat: THREE.MeshBasicMaterial;
+  private readonly vertexColliderGeo: THREE.SphereGeometry;
+  private readonly edgeColliderGeo: THREE.BoxGeometry;
+  private readonly tileColliderGeo: THREE.CircleGeometry;
+  private readonly pirateCoveColliderGeo: THREE.SphereGeometry;
+  private readonly tileRingGeo: THREE.ExtrudeGeometry;
+  private readonly vertexRingGeo: THREE.TorusGeometry;
+  private readonly shipHaloGeo: THREE.TorusGeometry;
+  private readonly coveHaloGeo: THREE.TorusGeometry;
+
+  // Interactive picking state
+  private readonly raycaster = new THREE.Raycaster();
+  private readonly pointerNdc = new THREE.Vector2();
+  private activePickColliders: THREE.Object3D[] = [];
+  private passiveTileColliders: THREE.Object3D[] = [];
+  private ghostAnimEntries: GhostAnimEntry[] = [];
+  private ghostBatchMaterials: THREE.Material[] = [];
+  private hoveredTarget: PickTargetData | null = null;
+  private hoveredPickKey: string | null = null;
+  private pointerDownPos: { x: number; y: number } | null = null;
+
+  // Mode, board, and quality state
+  private currentMode: SceneModeConfig["mode"] = "landing";
+  private currentPreviewKey = "";
+  private currentQualityTier: QualityTier;
+  private currentQualityProfile: QualityProfile;
+  private currentCameraPreset: CameraPreset = "isometric";
+  private currentBoard: BoardView | null = null;
+  private currentOrigin: BoardOrigin = {
+    centerX: 0,
+    centerZ: 0,
+    radius: 12,
+    minX: -12,
+    maxX: 12,
+    minZ: -12,
+    maxZ: 12
+  };
+  private currentLayoutSignature = "";
+  private currentLandSignature = "";
+  private currentHighlights: BoardHighlights | null = null;
+  private currentPirateOnFrame = false;
+  private activeRollTotal: number | null = null;
+  private isBoardHydrated = false;
+  private currentMatchId: string | null = null;
+
+  // Animation loop
+  private rafId: number | null = null;
+  private lastFrameMs = 0;
+  private elapsedSec = 0;
+  private cssWidth = 1;
+  private cssHeight = 1;
+  private disposed = false;
+
+  constructor(
+    container: HTMLElement,
+    callbacks: SceneInteractionCallbacks,
+    initialQuality: QualityTier = "high",
+    initialPreset: CameraPreset = "isometric"
+  ) {
+    this.container = container;
+    this.callbacks = callbacks;
+    this.currentQualityTier = initialQuality;
+    this.currentQualityProfile = QUALITY_PROFILES[initialQuality];
+    this.currentCameraPreset = initialPreset;
+
+    const width = Math.max(1, container.clientWidth || window.innerWidth || 1280);
+    const height = Math.max(1, container.clientHeight || window.innerHeight || 720);
+    this.cssWidth = width;
+    this.cssHeight = height;
+
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: this.currentQualityProfile.antialias,
+      powerPreference: "high-performance",
+      alpha: false
+    });
+    this.renderer.setPixelRatio(
+      Math.min(window.devicePixelRatio || 1, this.currentQualityProfile.maxPixelRatio)
+    );
+    this.renderer.setSize(width, height, false);
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.shadowMap.enabled = this.currentQualityProfile.shadowsEnabled;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    const dom = this.renderer.domElement;
+    dom.style.width = "100%";
+    dom.style.height = "100%";
+    dom.style.display = "block";
+    dom.style.touchAction = "none";
+    dom.style.cursor = "grab";
+    container.appendChild(dom);
+
+    this.camera = new THREE.PerspectiveCamera(42, width / height, 0.25, 360);
+
+    // Core world systems
+    this.oceanAndSky = new OceanAndSky(this.scene, this.renderer, this.currentQualityProfile);
+    this.cameraRig = new CameraRig(this.camera, dom);
+    this.diceTray = new DiceTray3D();
+
+    // Builders & effects
+    this.biomeFactory = createBiomeFactory();
+    this.pieceFactory = createPieceFactory();
+    this.worldEntities = createWorldEntities();
+    this.effects = createEffectsManager(this.scene);
+    this.tokenAndFrame = new TokenAndFrameFactory();
+
+    // Shared highlight & collider geometries
+    this.invisibleMat = this.trackSharedMat(
+      new THREE.MeshBasicMaterial({
+        transparent: true,
+        opacity: 0,
+        depthWrite: false
+      })
+    );
+    this.vertexColliderGeo = this.trackSharedGeo(new THREE.SphereGeometry(0.42, 10, 8));
+    this.edgeColliderGeo = this.trackSharedGeo(new THREE.BoxGeometry(1, 0.44, 0.48));
+    this.tileColliderGeo = this.trackSharedGeo(createHexColliderGeometry(HEX_RADIUS * 0.94));
+    this.pirateCoveColliderGeo = this.trackSharedGeo(new THREE.SphereGeometry(1.18, 12, 10));
+    this.tileRingGeo = this.trackSharedGeo(createHexHighlightRingGeometry(HEX_RADIUS * 0.93, 0.13));
+    this.vertexRingGeo = this.trackSharedGeo(new THREE.TorusGeometry(0.32, 0.042, 10, 24));
+    this.vertexRingGeo.rotateX(Math.PI / 2);
+    this.shipHaloGeo = this.trackSharedGeo(new THREE.TorusGeometry(0.46, 0.048, 10, 28));
+    this.shipHaloGeo.rotateX(Math.PI / 2);
+    this.coveHaloGeo = this.trackSharedGeo(new THREE.TorusGeometry(1.12, 0.075, 12, 36));
+    this.coveHaloGeo.rotateX(Math.PI / 2);
+
+    // Assemble board hierarchy
+    this.boardRoot.name = "BoardRoot";
+    this.tilesGroup.name = "TilesLayer";
+    this.portsGroup.name = "PortsLayer";
+    this.routesGroup.name = "RoutesLayer";
+    this.buildingsGroup.name = "BuildingsLayer";
+    this.sitesGroup.name = "SitesLayer";
+    this.markersGroup.name = "MarkersLayer";
+    this.occupantsGroup.name = "OccupantsLayer";
+    this.ghostsGroup.name = "GhostsLayer";
+
+    this.boardRoot.add(
+      this.tilesGroup,
+      this.portsGroup,
+      this.routesGroup,
+      this.buildingsGroup,
+      this.sitesGroup,
+      this.markersGroup,
+      this.occupantsGroup,
+      this.ghostsGroup
+    );
+    this.scene.add(this.boardRoot);
+
+    this.bindPointerEvents();
+    this.startLoop();
+  }
+
+  private trackSharedGeo<T extends THREE.BufferGeometry>(geo: T): T {
+    geo.userData.shared = true;
+    this.sharedGeos.push(geo);
+    return geo;
+  }
+
+  private trackSharedMat<T extends THREE.Material>(mat: T): T {
+    mat.userData.shared = true;
+    this.sharedMats.push(mat);
+    return mat;
+  }
+
+  private readonly onPointerDown = (ev: PointerEvent): void => {
+    if (ev.button !== 0) {
+      return;
+    }
+    this.pointerDownPos = { x: ev.clientX, y: ev.clientY };
+    this.renderer.domElement.style.cursor = "grabbing";
+  };
+
+  private readonly onPointerMove = (ev: PointerEvent): void => {
+    if (this.disposed) {
+      return;
+    }
+    if (this.cameraRig.isDragging()) {
+      this.clearHoverState();
+      this.renderer.domElement.style.cursor = "grabbing";
+      return;
+    }
+
+    const hit = this.pickTargetAtClient(ev.clientX, ev.clientY);
+    const nextKey = hit ? `${hit.kind}:${hit.id}` : null;
+    const prevKey = this.hoveredPickKey;
+
+    this.hoveredTarget = hit;
+    this.hoveredPickKey = nextKey;
+    this.renderer.domElement.style.cursor = hit ? "pointer" : "grab";
+
+    if (nextKey !== prevKey || hit !== null) {
+      this.callbacks.onHoverTarget(hit, ev.clientX, ev.clientY);
+    }
+  };
+
+  private readonly onPointerUp = (ev: PointerEvent): void => {
+    if (ev.button !== 0) {
+      return;
+    }
+    const down = this.pointerDownPos;
+    this.pointerDownPos = null;
+
+    const hit = this.pickTargetAtClient(ev.clientX, ev.clientY);
+    this.renderer.domElement.style.cursor = hit ? "pointer" : "grab";
+
+    if (!down) {
+      return;
+    }
+    const dist = Math.hypot(ev.clientX - down.x, ev.clientY - down.y);
+    if (dist >= 6 || !hit) {
+      return;
+    }
+
+    switch (hit.kind) {
+      case "vertex":
+        this.callbacks.onClickVertex(hit.id, ev.clientX, ev.clientY);
+        break;
+      case "edge":
+        this.callbacks.onClickEdge(hit.id, ev.clientX, ev.clientY);
+        break;
+      case "tile":
+        this.callbacks.onClickTile(hit.id, ev.clientX, ev.clientY);
+        break;
+      case "pirate_frame":
+        this.callbacks.onClickPirateFrame(ev.clientX, ev.clientY);
+        break;
+    }
+  };
+
+  private readonly onPointerLeave = (): void => {
+    this.pointerDownPos = null;
+    this.clearHoverState();
+    this.renderer.domElement.style.cursor = "grab";
+  };
+
+  private bindPointerEvents(): void {
+    const dom = this.renderer.domElement;
+    dom.addEventListener("pointerdown", this.onPointerDown);
+    dom.addEventListener("pointermove", this.onPointerMove);
+    dom.addEventListener("pointerup", this.onPointerUp);
+    dom.addEventListener("pointerleave", this.onPointerLeave);
+  }
+
+  private unbindPointerEvents(): void {
+    const dom = this.renderer.domElement;
+    dom.removeEventListener("pointerdown", this.onPointerDown);
+    dom.removeEventListener("pointermove", this.onPointerMove);
+    dom.removeEventListener("pointerup", this.onPointerUp);
+    dom.removeEventListener("pointerleave", this.onPointerLeave);
+  }
+
+  private clearHoverState(): void {
+    if (this.hoveredTarget !== null) {
+      this.hoveredTarget = null;
+      this.hoveredPickKey = null;
+      this.callbacks.onHoverTarget(null, 0, 0);
+    }
+  }
+
+  private pickTargetAtClient(clientX: number, clientY: number): PickTargetData | null {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) {
+      return null;
+    }
+    this.pointerNdc.set(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1
+    );
+    this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+
+    // 1. Prioritize active interactive colliders (vertices, edges, pirate frame, highlighted tiles)
+    if (this.activePickColliders.length > 0) {
+      const hits = this.raycaster.intersectObjects(this.activePickColliders, false);
+      const first = hits[0];
+      const data = first?.object.userData.pickTarget as PickTargetData | undefined;
+      if (data) {
+        return data;
+      }
+    }
+
+    // 2. Fallback to passive tile hit planes for tile inspection tooltips
+    if (this.passiveTileColliders.length > 0) {
+      const hits = this.raycaster.intersectObjects(this.passiveTileColliders, false);
+      const first = hits[0];
+      const data = first?.object.userData.pickTarget as PickTargetData | undefined;
+      if (data) {
+        return data;
+      }
+    }
+
+    return null;
+  }
+
+  public setQuality(tier: QualityTier): void {
+    if (this.currentQualityTier === tier) {
+      return;
+    }
+    this.currentQualityTier = tier;
+    this.currentQualityProfile = QUALITY_PROFILES[tier];
+    this.renderer.setPixelRatio(
+      Math.min(window.devicePixelRatio || 1, this.currentQualityProfile.maxPixelRatio)
+    );
+    this.renderer.shadowMap.enabled = this.currentQualityProfile.shadowsEnabled;
+    this.oceanAndSky.setQuality(this.currentQualityProfile);
+
+    // Rebuild land tile foliage density cleanly when quality tier changes
+    if (this.currentBoard) {
+      this.clearTileLayer();
+      this.syncTiles(this.currentBoard, false);
+    }
+  }
+
+  public setMode(config: SceneModeConfig): void {
+    if (this.disposed) {
+      return;
+    }
+
+    if (config.qualityTier && config.qualityTier !== this.currentQualityTier) {
+      this.setQuality(config.qualityTier);
+    }
+
+    if (config.cameraPreset) {
+      this.currentCameraPreset = config.cameraPreset;
+    }
+
+    const modeChanged = this.currentMode !== config.mode;
+    this.currentMode = config.mode;
+
+    if (config.mode === "landing") {
+      this.cameraRig.setAutoOrbit(true, 0.36);
+      this.diceTray.setDice(null);
+      this.activeRollTotal = null;
+      this.currentMatchId = null;
+      if (modeChanged || !this.currentBoard) {
+        this.currentPreviewKey = "landing";
+        const data = createLandingArchipelagoBoard();
+        this.applyBoard(extractBoard(data), extractPirateOnFrame(data), null, true);
+      }
+      return;
+    }
+
+    if (config.mode === "showcase") {
+      this.cameraRig.setAutoOrbit(true, 0.28);
+      this.diceTray.setDice(null);
+      this.activeRollTotal = null;
+      this.currentMatchId = null;
+      if (modeChanged || !this.currentBoard) {
+        this.currentPreviewKey = "showcase";
+        const data = createShowcaseBoardData();
+        this.applyBoard(data.board, data.pirateOnFrame, null, true);
+      }
+      return;
+    }
+
+    if (config.mode === "room_preview") {
+      this.cameraRig.setAutoOrbit(true, 0.22);
+      this.diceTray.setDice(null);
+      this.activeRollTotal = null;
+      this.currentMatchId = null;
+      const scenarioId: ScenarioId = config.scenarioId ?? "seafarers.heading_for_new_shores";
+      const playerCount = config.playerCount ?? 4;
+      const previewKey = `preview:${scenarioId}:${playerCount}`;
+      if (modeChanged || this.currentPreviewKey !== previewKey) {
+        this.currentPreviewKey = previewKey;
+        const data = createScenarioPreviewBoard(scenarioId, playerCount);
+        this.applyBoard(extractBoard(data), extractPirateOnFrame(data), null, false);
+      }
+      return;
+    }
+
+    // Live "match" mode
+    this.cameraRig.setAutoOrbit(false);
+    this.currentPreviewKey = "";
+    const snapshot: MatchSnapshot | null = config.snapshot ?? null;
+    const highlights: BoardHighlights | null = config.highlights ?? null;
+
+    if (!snapshot) {
+      this.diceTray.setDice(null);
+      this.setHighlights(null);
+      return;
+    }
+
+    const matchSwitched = this.currentMatchId !== snapshot.matchId;
+    this.currentMatchId = snapshot.matchId;
+
+    // Sync dice tray & active rolled token glow cleanly from snapshot
+    if (snapshot.dice) {
+      this.diceTray.setDice(snapshot.dice);
+      this.activeRollTotal = snapshot.dice[0] + snapshot.dice[1];
+    } else {
+      this.diceTray.setDice(null);
+      this.activeRollTotal = null;
+    }
+
+    const hasPirateTile = snapshot.board.tiles.some((t) => t.occupant === "pirate");
+    const isSeafarers = snapshot.gameConfig.rulesFamily === "seafarers";
+    const pirateOnFrame = !hasPirateTile && isSeafarers;
+
+    this.applyBoard(snapshot.board, pirateOnFrame, highlights, modeChanged || matchSwitched);
+  }
+
+  public setHighlights(highlights: BoardHighlights | null): void {
+    this.currentHighlights = highlights;
+    if (this.currentBoard) {
+      this.rebuildGhostsAndPickables(this.currentBoard, highlights);
+      this.updatePirateCoveVisibility(this.currentPirateOnFrame, highlights);
+    }
+  }
+
+  public applyCameraRequest(req: CameraRequest): void {
+    if (req.preset) {
+      this.currentCameraPreset = req.preset;
+      this.cameraRig.frameBoard(this.currentOrigin, req.preset, false);
+      return;
+    }
+    if (req.reset) {
+      this.cameraRig.frameBoard(this.currentOrigin, this.currentCameraPreset, false);
+      return;
+    }
+    if (req.focusTileId && this.currentBoard) {
+      const tile = this.currentBoard.tiles.find((t) => t.id === req.focusTileId);
+      if (tile) {
+        const pt = boardToWorld(tile.x, tile.y, this.currentOrigin);
+        this.cameraRig.focusPoint(pt.x, pt.z);
+      }
+    }
+  }
+
+  public triggerDiceRoll(dice: [number, number]): void {
+    this.diceTray.triggerRoll(dice);
+    this.activeRollTotal = dice[0] + dice[1];
+    this.refreshTokenHighlights();
+  }
+
+  public handleMatchEvent(event: MatchEvent): void {
+    if (this.currentBoard) {
+      this.effects.handleMatchEvent(event, this.currentBoard, this.currentOrigin);
+    }
+
+    if (event.type === "dice_rolled") {
+      this.triggerDiceRoll(event.payload.dice);
+    } else if (event.type === "resources_distributed") {
+      this.activeRollTotal = event.payload.roll;
+      this.refreshTokenHighlights();
+    } else if (event.type === "turn_ended") {
+      this.activeRollTotal = null;
+      this.refreshTokenHighlights();
+    }
+  }
+
+  private computeLayoutSignature(board: BoardView, origin: BoardOrigin): string {
+    const first = board.tiles[0];
+    const last = board.tiles[board.tiles.length - 1];
+    return [
+      board.tiles.length,
+      board.vertices.length,
+      board.edges.length,
+      first?.id ?? "",
+      last?.id ?? "",
+      origin.centerX.toFixed(2),
+      origin.centerZ.toFixed(2),
+      origin.radius.toFixed(2)
+    ].join("|");
+  }
+
+  private applyBoard(
+    board: BoardView,
+    pirateOnFrame: boolean,
+    highlights: BoardHighlights | null,
+    forceFrameInstant: boolean
+  ): void {
+    const nextOrigin = computeBoardOrigin(board);
+    const nextLayoutSig = this.computeLayoutSignature(board, nextOrigin);
+    const layoutChanged = nextLayoutSig !== this.currentLayoutSignature;
+
+    this.currentBoard = board;
+    this.currentOrigin = nextOrigin;
+    this.currentPirateOnFrame = pirateOnFrame;
+    this.currentHighlights = highlights;
+
+    if (layoutChanged) {
+      this.clearAllBoardLayers();
+      this.currentLayoutSignature = nextLayoutSig;
+      this.isBoardHydrated = false;
+      this.rebuildCompassRose(nextOrigin);
+    }
+
+    const animateDiff = this.isBoardHydrated && !layoutChanged;
+
+    this.syncTiles(board, animateDiff);
+    this.syncPorts(board);
+    this.syncRoutes(board, animateDiff);
+    this.syncBuildings(board, animateDiff);
+    this.syncSites(board, animateDiff);
+    this.syncMarkers(board);
+    this.syncOccupants(board, pirateOnFrame, animateDiff);
+    this.rebuildGhostsAndPickables(board, highlights);
+    this.updatePirateCoveVisibility(pirateOnFrame, highlights);
+    this.refreshTokenHighlights();
+
+    this.isBoardHydrated = true;
+
+    if (layoutChanged) {
+      const preset: CameraPreset =
+        this.currentMode === "landing" || this.currentMode === "showcase"
+          ? "isometric"
+          : this.currentCameraPreset;
+      this.cameraRig.frameBoard(nextOrigin, preset, forceFrameInstant);
+    }
+  }
+
+  private clearTileLayer(): void {
+    for (const entry of this.tileEntries.values()) {
+      entry.tokenHandle?.dispose();
+      this.tilesGroup.remove(entry.group);
+      disposeNonSharedTree(entry.group);
+    }
+    this.tileEntries.clear();
+    this.passiveTileColliders = [];
+  }
+
+  private clearAllBoardLayers(): void {
+    this.clearTileLayer();
+
+    for (const entry of this.portEntries.values()) {
+      this.portsGroup.remove(entry.group);
+    }
+    this.portEntries.clear();
+
+    for (const entry of this.routeEntries.values()) {
+      this.routesGroup.remove(entry.group);
+    }
+    this.routeEntries.clear();
+
+    for (const entry of this.buildingEntries.values()) {
+      this.buildingsGroup.remove(entry.group);
+    }
+    this.buildingEntries.clear();
+
+    for (const entry of this.siteEntries.values()) {
+      this.sitesGroup.remove(entry.group);
+    }
+    this.siteEntries.clear();
+
+    for (const entry of this.markerEntries.values()) {
+      this.markersGroup.remove(entry.group);
+    }
+    this.markerEntries.clear();
+
+    if (this.pirateCoveHalo && this.pirateCoveHalo.material instanceof THREE.Material) {
+      this.pirateCoveHalo.material.dispose();
+    }
+    this.occupantsGroup.clear();
+    this.robberMesh = null;
+    this.robberHasPosition = false;
+    this.pirateMesh = null;
+    this.pirateHasPosition = false;
+    this.pirateBlockadeRing = null;
+    this.pirateCoveContainer = null;
+    this.pirateCoveHalo = null;
+
+    this.clearGhostsLayer();
+
+    if (this.compassRoseGroup) {
+      this.boardRoot.remove(this.compassRoseGroup);
+      disposeNonSharedTree(this.compassRoseGroup);
+      this.compassRoseGroup = null;
+    }
+
+    this.currentLandSignature = "";
+  }
+
+  private rebuildCompassRose(origin: BoardOrigin): void {
+    if (this.compassRoseGroup) {
+      this.boardRoot.remove(this.compassRoseGroup);
+      disposeNonSharedTree(this.compassRoseGroup);
+    }
+    this.compassRoseGroup = this.tokenAndFrame.createCompassRose(origin);
+    this.compassBaseY = this.compassRoseGroup.position.y;
+    this.boardRoot.add(this.compassRoseGroup);
+  }
+
+  private syncTiles(board: BoardView, animateDiff: boolean): void {
+    const nextTileIds = new Set<string>();
+    const landCenters: WorldPoint2D[] = [];
+    const landSigParts: string[] = [];
+
+    for (const tile of board.tiles) {
+      nextTileIds.add(tile.id);
+      const pt = boardToWorld(tile.x, tile.y, this.currentOrigin);
+
+      if (isLandTile(tile)) {
+        landCenters.push(pt);
+        landSigParts.push(tile.id);
+      }
+
+      const nextTerrainKey = computeTileTerrainKey(tile);
+      const nextHidden = Boolean(tile.kind === "fog" && tile.hidden);
+      const nextToken = !nextHidden && tile.token !== null && tile.token > 0 ? tile.token : null;
+      const existing = this.tileEntries.get(tile.id);
+
+      if (existing && existing.terrainKey === nextTerrainKey) {
+        // Static biome geometry unchanged — only diff the physical number token if edited!
+        if (existing.tokenValue !== nextToken) {
+          if (existing.tokenHandle) {
+            existing.group.remove(existing.tokenHandle.group);
+            existing.tokenHandle.dispose();
+            delete existing.tokenHandle;
+          }
+          if (nextToken !== null) {
+            const handle = this.tokenAndFrame.createToken(nextToken);
+            existing.group.add(handle.group);
+            existing.tokenHandle = handle;
+            if (animateDiff) {
+              this.effects.triggerDropIn(handle.group, 0.7, 0.3);
+            }
+          }
+          existing.tokenValue = nextToken;
+        }
+        continue;
+      }
+
+      const wasFogHidden = existing?.hidden === true;
+      if (existing) {
+        existing.tokenHandle?.dispose();
+        this.tilesGroup.remove(existing.group);
+        disposeNonSharedTree(existing.group);
+        this.tileEntries.delete(tile.id);
+      }
+
+      const built = this.biomeFactory.buildTile(
+        tile,
+        board,
+        this.currentOrigin,
+        this.currentQualityProfile
+      );
+      built.group.position.set(pt.x, 0, pt.z);
+
+      let tokenHandle: TokenHandle | undefined;
+      if (nextToken !== null) {
+        tokenHandle = this.tokenAndFrame.createToken(nextToken);
+        built.group.add(tokenHandle.group);
+      }
+
+      this.tilesGroup.add(built.group);
+
+      const entry: TileEntry = {
+        terrainKey: nextTerrainKey,
+        tokenValue: nextToken,
+        hidden: nextHidden,
+        group: built.group,
+        ...(built.updater ? { updater: built.updater } : {}),
+        ...(tokenHandle ? { tokenHandle } : {}),
+        worldX: pt.x,
+        worldZ: pt.z
+      };
+      this.tileEntries.set(tile.id, entry);
+
+      // Fog reveal burst when an unexplored fog tile flips!
+      if (animateDiff && wasFogHidden && !nextHidden) {
+        const effTerrain = getEffectiveTerrain(tile);
+        if (effTerrain) {
+          this.effects.triggerFogReveal(new THREE.Vector3(pt.x, LAND_SURFACE_Y + 0.18, pt.z), effTerrain);
+        }
+      }
+    }
+
+    // Remove tiles no longer present
+    for (const [id, entry] of this.tileEntries.entries()) {
+      if (!nextTileIds.has(id)) {
+        entry.tokenHandle?.dispose();
+        this.tilesGroup.remove(entry.group);
+        disposeNonSharedTree(entry.group);
+        this.tileEntries.delete(id);
+      }
+    }
+
+    // Refresh passive tile raycast cache
+    const passiveHits: THREE.Object3D[] = [];
+    for (const entry of this.tileEntries.values()) {
+      entry.group.traverse((child) => {
+        if (child.userData.passiveTileHit === true) {
+          passiveHits.push(child);
+        }
+      });
+    }
+    this.passiveTileColliders = passiveHits;
+
+    // Update ocean shoreline SDF uniforms ONLY when land hex set actually changes
+    const nextLandSig = landSigParts.join(",");
+    if (nextLandSig !== this.currentLandSignature) {
+      this.currentLandSignature = nextLandSig;
+      this.oceanAndSky.setLandCenters(landCenters, this.currentOrigin.radius);
+    }
+  }
+
+  private syncPorts(board: BoardView): void {
+    const nextIds = new Set<string>();
+    for (const port of board.ports) {
+      nextIds.add(port.id);
+      const key = `${port.edgeId}|${port.type}`;
+      const existing = this.portEntries.get(port.id);
+      if (existing && existing.key === key) {
+        continue;
+      }
+      if (existing) {
+        this.portsGroup.remove(existing.group);
+        this.portEntries.delete(port.id);
+      }
+      const group = this.worldEntities.createHarbor(port, board, this.currentOrigin);
+      this.portsGroup.add(group);
+      this.portEntries.set(port.id, { key, group });
+    }
+
+    for (const [id, entry] of this.portEntries.entries()) {
+      if (!nextIds.has(id)) {
+        this.portsGroup.remove(entry.group);
+        this.portEntries.delete(id);
+      }
+    }
+  }
+
+  private computeEdgePlacement(
+    edge: EdgeView,
+    vertexById: Map<string, VertexView>,
+    tileById: Map<string, TileView>,
+    routeType: RouteType
+  ): { x: number; y: number; z: number; dx: number; dz: number; length: number } | null {
+    const vA = vertexById.get(edge.vertexIds[0]);
+    const vB = vertexById.get(edge.vertexIds[1]);
+    if (!vA || !vB) {
+      return null;
+    }
+
+    const pA = boardToWorld(vA.x, vA.y, this.currentOrigin);
+    const pB = boardToWorld(vB.x, vB.y, this.currentOrigin);
+    const dx = pB.x - pA.x;
+    const dz = pB.z - pA.z;
+    const length = Math.hypot(dx, dz);
+    let midX = (pA.x + pB.x) * 0.5;
+    let midZ = (pA.z + pB.z) * 0.5;
+
+    const isNaval = routeType === "ship" || routeType === "warship";
+    const y = isNaval ? SHIP_WATER_Y : ROAD_SURFACE_Y;
+
+    // On coastal edges, gently nudge ships toward adjacent sea water and roads onto dry land
+    if (edge.routeZone === "coast") {
+      for (const tid of edge.tileIds) {
+        const tile = tileById.get(tid);
+        if (!tile) {
+          continue;
+        }
+        const tileIsLand = isLandTile(tile);
+        if ((isNaval && !tileIsLand) || (!isNaval && tileIsLand)) {
+          const tPt = boardToWorld(tile.x, tile.y, this.currentOrigin);
+          const toX = tPt.x - midX;
+          const toZ = tPt.z - midZ;
+          const dist = Math.hypot(toX, toZ);
+          if (dist > 0.001) {
+            const nudge = isNaval ? 0.22 : 0.11;
+            midX += (toX / dist) * nudge;
+            midZ += (toZ / dist) * nudge;
+          }
+          break;
+        }
+      }
+    }
+
+    return { x: midX, y, z: midZ, dx, dz, length };
+  }
+
+  private syncRoutes(board: BoardView, animateDiff: boolean): void {
+    const vertexById = new Map<string, VertexView>();
+    for (const v of board.vertices) {
+      vertexById.set(v.id, v);
+    }
+    const tileById = new Map<string, TileView>();
+    for (const t of board.tiles) {
+      tileById.set(t.id, t);
+    }
+
+    const ownedEdgeIds = new Set<string>();
+    const removedShipsByOwner = new Map<string, RouteEntry>();
+
+    for (const edge of board.edges) {
+      if (edge.ownerId && edge.color) {
+        ownedEdgeIds.add(edge.id);
+      }
+    }
+
+    // Detect removed edges first (so ship moves can animate sail from old -> new edge!)
+    for (const [edgeId, entry] of this.routeEntries.entries()) {
+      if (!ownedEdgeIds.has(edgeId)) {
+        if (entry.routeType === "ship" || entry.routeType === "warship") {
+          removedShipsByOwner.set(entry.ownerId, entry);
+        }
+        this.routesGroup.remove(entry.group);
+        this.routeEntries.delete(edgeId);
+      }
+    }
+
+    for (const edge of board.edges) {
+      if (!edge.ownerId || !edge.color) {
+        continue;
+      }
+
+      const routeType: RouteType =
+        edge.routeType ?? (edge.routeZone === "sea" ? "ship" : "road");
+      const key = `${edge.ownerId}|${edge.color}|${routeType}`;
+      const existing = this.routeEntries.get(edge.id);
+      if (existing && existing.key === key) {
+        continue;
+      }
+
+      const placement = this.computeEdgePlacement(edge, vertexById, tileById, routeType);
+      if (!placement) {
+        continue;
+      }
+
+      const wasUpgrade = existing !== undefined;
+      if (existing) {
+        this.routesGroup.remove(existing.group);
+        this.routeEntries.delete(edge.id);
+      }
+
+      let meshGroup: THREE.Group;
+      if (routeType === "warship") {
+        meshGroup = this.pieceFactory.createWarship(edge.color);
+      } else if (routeType === "ship") {
+        meshGroup = this.pieceFactory.createShip(edge.color);
+      } else {
+        meshGroup = this.pieceFactory.createRoad(edge.color, Math.max(0.85, placement.length * 0.72));
+      }
+
+      alignModelAlongEdge(meshGroup, placement.dx, placement.dz);
+      meshGroup.position.set(placement.x, placement.y, placement.z);
+      this.routesGroup.add(meshGroup);
+
+      const worldPos = new THREE.Vector3(placement.x, placement.y, placement.z);
+      const bobPhase = (placement.x * 0.7 + placement.z * 0.9);
+      this.routeEntries.set(edge.id, {
+        key,
+        group: meshGroup,
+        ownerId: edge.ownerId,
+        color: edge.color,
+        routeType,
+        worldPos,
+        baseY: placement.y,
+        bobPhase
+      });
+
+      if (animateDiff) {
+        const movedFrom = !wasUpgrade ? removedShipsByOwner.get(edge.ownerId) : undefined;
+        if (movedFrom && (routeType === "ship" || routeType === "warship")) {
+          removedShipsByOwner.delete(edge.ownerId);
+          this.effects.triggerShipSail(
+            movedFrom.worldPos,
+            worldPos,
+            edge.color,
+            routeType === "warship"
+          );
+        } else {
+          this.effects.triggerDropIn(meshGroup, 0.85, 0.36);
+        }
+      }
+    }
+  }
+
+  private syncBuildings(board: BoardView, animateDiff: boolean): void {
+    const occupiedVertexIds = new Set<string>();
+
+    for (const vertex of board.vertices) {
+      const building = vertex.building;
+      if (!building) {
+        continue;
+      }
+      occupiedVertexIds.add(vertex.id);
+
+      const key = `${building.ownerId}|${building.color}|${building.type}`;
+      const existing = this.buildingEntries.get(vertex.id);
+      if (existing && existing.key === key) {
+        continue;
+      }
+      if (existing) {
+        this.buildingsGroup.remove(existing.group);
+        this.buildingEntries.delete(vertex.id);
+      }
+
+      const pt = boardToWorld(vertex.x, vertex.y, this.currentOrigin);
+      const meshGroup =
+        building.type === "city"
+          ? this.pieceFactory.createCity(building.color)
+          : this.pieceFactory.createSettlement(building.color);
+
+      // Subtle organic facing variation so villages feel handcrafted
+      const yaw = Math.atan2(-pt.x, -pt.z) * 0.25 + ((vertex.id.charCodeAt(vertex.id.length - 1) % 6) * Math.PI) / 3;
+      meshGroup.rotation.y = yaw;
+      meshGroup.position.set(pt.x, BUILDING_BASE_Y, pt.z);
+      this.buildingsGroup.add(meshGroup);
+
+      this.buildingEntries.set(vertex.id, { key, group: meshGroup });
+
+      if (animateDiff) {
+        this.effects.triggerDropIn(meshGroup, 1.15, 0.42);
+      }
+    }
+
+    for (const [id, entry] of this.buildingEntries.entries()) {
+      if (!occupiedVertexIds.has(id)) {
+        this.buildingsGroup.remove(entry.group);
+        this.buildingEntries.delete(id);
+      }
+    }
+  }
+
+  private syncSites(board: BoardView, animateDiff: boolean): void {
+    const vertexById = new Map<string, VertexView>();
+    for (const v of board.vertices) {
+      vertexById.set(v.id, v);
+    }
+
+    // Collect sites from board.sites + any vertex.site fallback, deduplicated by site.id
+    const allSites = new Map<string, BoardSiteView>();
+    for (const site of board.sites ?? []) {
+      allSites.set(site.id, site);
+    }
+    for (const v of board.vertices) {
+      if (v.site && !allSites.has(v.site.id)) {
+        allSites.set(v.site.id, v.site);
+      }
+    }
+
+    for (const site of allSites.values()) {
+      const vertex = vertexById.get(site.vertexId);
+      if (!vertex) {
+        continue;
+      }
+
+      const key = computeSiteKey(site);
+      const existing = this.siteEntries.get(site.id);
+      if (existing && existing.key === key) {
+        continue;
+      }
+
+      const pt = boardToWorld(vertex.x, vertex.y, this.currentOrigin);
+      const worldPos = new THREE.Vector3(pt.x, BUILDING_BASE_Y + 0.35, pt.z);
+
+      const prevProgress = existing?.progress ?? 0;
+      const prevLairCount = existing?.pirateLairCount ?? 0;
+      const prevCaptured = existing?.captured ?? false;
+
+      if (existing) {
+        this.sitesGroup.remove(existing.group);
+        this.siteEntries.delete(site.id);
+      }
+
+      let group: THREE.Group;
+      let progress = 0;
+      let pirateLairCount = 0;
+      let captured = false;
+
+      switch (site.type) {
+        case "wonder":
+          group = this.worldEntities.createWonder(site);
+          progress = site.progress;
+          break;
+        case "village":
+          group = this.worldEntities.createClothVillage(site);
+          break;
+        case "fortress":
+          group = this.worldEntities.createPirateFortress(site);
+          pirateLairCount = site.pirateLairCount;
+          captured = site.captured;
+          break;
+        case "landing":
+          group = this.worldEntities.createLandingBeacon(site);
+          break;
+      }
+
+      group.position.set(pt.x, BUILDING_BASE_Y, pt.z);
+      this.sitesGroup.add(group);
+      this.siteEntries.set(site.id, {
+        key,
+        type: site.type,
+        progress,
+        pirateLairCount,
+        captured,
+        group
+      });
+
+      if (animateDiff && existing) {
+        if (site.type === "wonder" && progress > prevProgress) {
+          this.effects.triggerWonderSparks(worldPos);
+        } else if (
+          site.type === "fortress" &&
+          (pirateLairCount < prevLairCount || (captured && !prevCaptured))
+        ) {
+          this.effects.triggerCannonFlash(worldPos);
+        }
+      }
+    }
+
+    for (const [id, entry] of this.siteEntries.entries()) {
+      if (!allSites.has(id)) {
+        this.sitesGroup.remove(entry.group);
+        this.siteEntries.delete(id);
+      }
+    }
+  }
+
+  private syncMarkers(board: BoardView): void {
+    const markers = board.scenarioMarkers ?? [];
+    const nextIds = new Set<string>();
+
+    for (const marker of markers) {
+      nextIds.add(marker.id);
+      const key = computeMarkerKey(marker);
+      const existing = this.markerEntries.get(marker.id);
+      if (existing && existing.key === key) {
+        continue;
+      }
+      if (existing) {
+        this.markersGroup.remove(existing.group);
+        this.markerEntries.delete(marker.id);
+      }
+      const group = this.worldEntities.createScenarioMarker(marker, board, this.currentOrigin);
+      this.markersGroup.add(group);
+      this.markerEntries.set(marker.id, { key, group });
+    }
+
+    for (const [id, entry] of this.markerEntries.entries()) {
+      if (!nextIds.has(id)) {
+        this.markersGroup.remove(entry.group);
+        this.markerEntries.delete(id);
+      }
+    }
+  }
+
+  private getPirateCovePosition(): THREE.Vector3 {
+    return new THREE.Vector3(
+      this.currentOrigin.maxX + HEX_RADIUS * 1.62,
+      WATER_LEVEL_Y,
+      this.currentOrigin.minZ + HEX_RADIUS * 0.32
+    );
+  }
+
+  private ensurePirateCove(): THREE.Group {
+    if (this.pirateCoveContainer) {
+      return this.pirateCoveContainer;
+    }
+
+    const container = new THREE.Group();
+    container.name = "OffBoardPirateCove";
+
+    const coveModel = this.worldEntities.createPirateCoveMarker();
+    container.add(coveModel);
+
+    // Pulsing amber-crimson highlight ring when clickable as pirate move target
+    const haloMat = new THREE.MeshStandardMaterial({
+      color: 0xffb84a,
+      emissive: 0xd94b1e,
+      emissiveIntensity: 0.9,
+      roughness: 0.3,
+      metalness: 0.5,
+      transparent: true,
+      opacity: 0.85
+    });
+    const halo = new THREE.Mesh(this.coveHaloGeo, haloMat);
+    halo.position.y = 0.08;
+    halo.visible = false;
+    container.add(halo);
+    this.pirateCoveHalo = halo;
+
+    // Generous invisible collider for clicking the Pirate Cove directly in 3D
+    const collider = new THREE.Mesh(this.pirateCoveColliderGeo, this.invisibleMat);
+    collider.position.y = 0.45;
+    const pickData: PickTargetData = { kind: "pirate_frame", id: PIRATE_FRAME_TILE_ID };
+    collider.userData.pickTarget = pickData;
+    collider.userData.pirateCoveCollider = true;
+    container.add(collider);
+
+    container.position.copy(this.getPirateCovePosition());
+    this.occupantsGroup.add(container);
+    this.pirateCoveContainer = container;
+    return container;
+  }
+
+  private updatePirateCoveVisibility(
+    pirateOnFrame: boolean,
+    highlights: BoardHighlights | null
+  ): void {
+    const showCove = pirateOnFrame || Boolean(highlights?.highlightPirateFrame);
+    if (!showCove) {
+      if (this.pirateCoveContainer) {
+        this.pirateCoveContainer.visible = false;
+      }
+      return;
+    }
+
+    const container = this.ensurePirateCove();
+    container.visible = true;
+    container.position.copy(this.getPirateCovePosition());
+
+    if (this.pirateCoveHalo) {
+      this.pirateCoveHalo.visible = Boolean(highlights?.highlightPirateFrame);
+    }
+  }
+
+  private syncOccupants(
+    board: BoardView,
+    pirateOnFrame: boolean,
+    animateDiff: boolean
+  ): void {
+    const robberTile = board.tiles.find((t) => t.robber || t.occupant === "robber") ?? null;
+    const pirateTile = board.tiles.find((t) => t.occupant === "pirate") ?? null;
+    const anyPirateBlockade = board.edges.some((e) => e.blockedByPirate === true);
+
+    // 1. Robber figure
+    if (robberTile) {
+      if (!this.robberMesh) {
+        this.robberMesh = this.worldEntities.createRobber();
+        this.occupantsGroup.add(this.robberMesh);
+      }
+      this.robberMesh.visible = true;
+      const pt = boardToWorld(robberTile.x, robberTile.y, this.currentOrigin);
+      // Offset subtly beside center so number token remains legible
+      const offsetX = robberTile.token !== null ? 0.46 : 0;
+      const offsetZ = robberTile.token !== null ? 0.34 : 0;
+      this.robberTargetPos.set(pt.x + offsetX, LAND_SURFACE_Y + 0.01, pt.z + offsetZ);
+      if (!this.robberHasPosition || !animateDiff) {
+        this.robberMesh.position.copy(this.robberTargetPos);
+        this.robberHasPosition = true;
+      }
+    } else if (this.robberMesh) {
+      this.robberMesh.visible = false;
+    }
+
+    // 2. Pirate Ship & Pirate Blockade Storm Ring
+    if (pirateTile) {
+      if (!this.pirateMesh) {
+        this.pirateMesh = this.worldEntities.createPirateShip();
+        this.occupantsGroup.add(this.pirateMesh);
+      }
+      this.pirateMesh.visible = true;
+      const pt = boardToWorld(pirateTile.x, pirateTile.y, this.currentOrigin);
+      this.pirateTargetPos.set(pt.x, SHIP_WATER_Y + 0.02, pt.z);
+      if (!this.pirateHasPosition || !animateDiff) {
+        this.pirateMesh.position.copy(this.pirateTargetPos);
+        this.pirateHasPosition = true;
+      }
+
+      // Show blockade storm ring whenever pirate occupies a hex or blocks adjacent shipping routes
+      if (anyPirateBlockade || pirateTile.occupant === "pirate") {
+        if (!this.pirateBlockadeRing) {
+          this.pirateBlockadeRing = this.worldEntities.createPirateBlockadeRing();
+          this.occupantsGroup.add(this.pirateBlockadeRing);
+        }
+        this.pirateBlockadeRing.visible = true;
+        this.pirateBlockadeRing.position.set(pt.x, WATER_LEVEL_Y + 0.04, pt.z);
+      }
+    } else if (pirateOnFrame) {
+      // Dock pirate ship gracefully at the Off-Board Pirate Cove
+      if (!this.pirateMesh) {
+        this.pirateMesh = this.worldEntities.createPirateShip();
+        this.occupantsGroup.add(this.pirateMesh);
+      }
+      this.pirateMesh.visible = true;
+      const covePos = this.getPirateCovePosition();
+      this.pirateTargetPos.set(covePos.x - 0.35, SHIP_WATER_Y + 0.02, covePos.z + 0.52);
+      if (!this.pirateHasPosition || !animateDiff) {
+        this.pirateMesh.position.copy(this.pirateTargetPos);
+        this.pirateHasPosition = true;
+      }
+      if (this.pirateBlockadeRing) {
+        this.pirateBlockadeRing.visible = false;
+      }
+    } else {
+      if (this.pirateMesh) {
+        this.pirateMesh.visible = false;
+      }
+      if (this.pirateBlockadeRing) {
+        this.pirateBlockadeRing.visible = false;
+      }
+    }
+  }
+
+  private clearGhostsLayer(): void {
+    this.ghostsGroup.clear();
+    for (const mat of this.ghostBatchMaterials) {
+      mat.dispose();
+    }
+    this.ghostBatchMaterials = [];
+    this.ghostAnimEntries = [];
+    this.activePickColliders = [];
+  }
+
+  private rebuildGhostsAndPickables(
+    board: BoardView,
+    highlights: BoardHighlights | null
+  ): void {
+    this.clearGhostsLayer();
+
+    const colliders: THREE.Object3D[] = [];
+
+    // Include Pirate Cove collider when highlightPirateFrame is active
+    if (highlights?.highlightPirateFrame) {
+      const cove = this.ensurePirateCove();
+      cove.traverse((node) => {
+        if (node.userData.pirateCoveCollider === true) {
+          colliders.push(node);
+        }
+      });
+    }
+
+    if (!highlights) {
+      this.activePickColliders = colliders;
+      return;
+    }
+
+    const vertexById = new Map<string, VertexView>();
+    for (const v of board.vertices) {
+      vertexById.set(v.id, v);
+    }
+    const tileById = new Map<string, TileView>();
+    for (const t of board.tiles) {
+      tileById.set(t.id, t);
+    }
+    const edgeById = new Map<string, EdgeView>();
+    for (const e of board.edges) {
+      edgeById.set(e.id, e);
+    }
+
+    const playerPalette = PLAYER_PALETTES[highlights.activePlayerColor];
+
+    // 1. Highlighted Vertices (settlement, city, fortress, wonder, port)
+    if (highlights.vertexKind !== "none" && highlights.vertexIds.size > 0) {
+      const ghostKind = highlights.vertexKind;
+      const ringMat = new THREE.MeshStandardMaterial({
+        color: ghostKind === "fortress" ? 0xe04f32 : ghostKind === "wonder" ? 0xf2c852 : playerPalette.primary,
+        emissive: ghostKind === "fortress" ? 0x9c1e0c : ghostKind === "wonder" ? 0xa67414 : playerPalette.primary,
+        emissiveIntensity: 0.72,
+        roughness: 0.3,
+        metalness: 0.4,
+        transparent: true,
+        opacity: 0.85
+      });
+      this.ghostBatchMaterials.push(ringMat);
+
+      let idx = 0;
+      for (const vertexId of highlights.vertexIds) {
+        const vertex = vertexById.get(vertexId);
+        if (!vertex) {
+          continue;
+        }
+        const pt = boardToWorld(vertex.x, vertex.y, this.currentOrigin);
+        const pickKey = `vertex:${vertexId}`;
+
+        // Glowing ground ring
+        const ringHolder = new THREE.Group();
+        ringHolder.userData.engineOwned = true;
+        const ring = new THREE.Mesh(this.vertexRingGeo, ringMat);
+        ring.position.set(pt.x, BUILDING_BASE_Y + 0.04, pt.z);
+        ringHolder.add(ring);
+        this.ghostsGroup.add(ringHolder);
+
+        // 3D translucent placement ghost from PieceFactory
+        const ghost = this.pieceFactory.createPlacementGhost(ghostKind, highlights.activePlayerColor);
+        const baseY = BUILDING_BASE_Y + 0.05;
+        ghost.position.set(pt.x, baseY, pt.z);
+        this.ghostsGroup.add(ghost);
+
+        this.ghostAnimEntries.push({
+          pickKey,
+          group: ghost,
+          baseY,
+          phase: idx * 0.45,
+          isRingOnly: false
+        });
+
+        // Generous invisible collider
+        const colHolder = new THREE.Group();
+        colHolder.userData.engineOwned = true;
+        const colMesh = new THREE.Mesh(this.vertexColliderGeo, this.invisibleMat);
+        colMesh.position.set(pt.x, BUILDING_BASE_Y + 0.28, pt.z);
+        const pickData: PickTargetData = { kind: "vertex", id: vertexId };
+        colMesh.userData.pickTarget = pickData;
+        colHolder.add(colMesh);
+        this.ghostsGroup.add(colHolder);
+        colliders.push(colMesh);
+        idx += 1;
+      }
+    }
+
+    // 2. Highlighted Edges (road, ship, move_ship_source, move_ship_target, port, coastal_choice)
+    if (highlights.edgeKind !== "none" && highlights.edgeIds.size > 0) {
+      const edgeKind = highlights.edgeKind;
+      const isMoveSource = edgeKind === "move_ship_source";
+      const isCoastal = edgeKind === "coastal_choice";
+      const ghostKind: "road" | "ship" | "port" =
+        edgeKind === "road"
+          ? "road"
+          : edgeKind === "port"
+            ? "port"
+            : "ship";
+
+      const haloMat = new THREE.MeshStandardMaterial({
+        color: isMoveSource ? 0x57e2ff : isCoastal ? 0xf5cc58 : playerPalette.primary,
+        emissive: isMoveSource ? 0x1689a8 : isCoastal ? 0x996b12 : playerPalette.primary,
+        emissiveIntensity: 0.78,
+        roughness: 0.28,
+        metalness: 0.45,
+        transparent: true,
+        opacity: 0.88
+      });
+      this.ghostBatchMaterials.push(haloMat);
+
+      let idx = 0;
+      for (const edgeId of highlights.edgeIds) {
+        const edge = edgeById.get(edgeId);
+        if (!edge) {
+          continue;
+        }
+        const effectiveRouteType: RouteType =
+          edgeKind === "road" || edgeKind === "coastal_choice" ? "road" : "ship";
+        const placement = this.computeEdgePlacement(edge, vertexById, tileById, effectiveRouteType);
+        if (!placement) {
+          continue;
+        }
+        const pickKey = `edge:${edgeId}`;
+
+        if (isMoveSource || isCoastal) {
+          const ringGroup = new THREE.Group();
+          ringGroup.userData.engineOwned = true;
+          const halo = new THREE.Mesh(this.shipHaloGeo, haloMat);
+          ringGroup.add(halo);
+          const baseY = isCoastal ? ROAD_SURFACE_Y + 0.06 : SHIP_WATER_Y + 0.09;
+          ringGroup.position.set(placement.x, baseY, placement.z);
+          this.ghostsGroup.add(ringGroup);
+
+          this.ghostAnimEntries.push({
+            pickKey,
+            group: ringGroup,
+            baseY,
+            phase: idx * 0.4,
+            isRingOnly: true
+          });
+        } else {
+          const ghost = this.pieceFactory.createPlacementGhost(
+            ghostKind,
+            highlights.activePlayerColor,
+            Math.max(0.85, placement.length * 0.72)
+          );
+          alignModelAlongEdge(ghost, placement.dx, placement.dz);
+          const baseY = placement.y + 0.06;
+          ghost.position.set(placement.x, baseY, placement.z);
+          this.ghostsGroup.add(ghost);
+
+          this.ghostAnimEntries.push({
+            pickKey,
+            group: ghost,
+            baseY,
+            phase: idx * 0.4,
+            isRingOnly: false
+          });
+        }
+
+        // Generous edge hit collider aligned along the edge
+        const colHolder = new THREE.Group();
+        colHolder.userData.engineOwned = true;
+        const colMesh = new THREE.Mesh(this.edgeColliderGeo, this.invisibleMat);
+        colMesh.scale.set(Math.max(0.95, placement.length * 0.85), 1, 1);
+        colMesh.position.set(placement.x, placement.y + 0.22, placement.z);
+        colMesh.rotation.y = Math.atan2(-placement.dz, placement.dx);
+        const pickData: PickTargetData = { kind: "edge", id: edgeId };
+        colMesh.userData.pickTarget = pickData;
+        colHolder.add(colMesh);
+        this.ghostsGroup.add(colHolder);
+        colliders.push(colMesh);
+        idx += 1;
+      }
+    }
+
+    // Extra bright halo under currently selected ship source when picking move_ship_target
+    if (highlights.selectedShipEdgeId) {
+      const selectedEdge = edgeById.get(highlights.selectedShipEdgeId);
+      if (selectedEdge) {
+        const placement = this.computeEdgePlacement(selectedEdge, vertexById, tileById, "ship");
+        if (placement) {
+          const selGroup = new THREE.Group();
+          selGroup.userData.engineOwned = true;
+          const selMat = new THREE.MeshStandardMaterial({
+            color: 0xffe066,
+            emissive: 0xffaa1d,
+            emissiveIntensity: 1.0,
+            roughness: 0.25,
+            metalness: 0.6,
+            transparent: true,
+            opacity: 0.92
+          });
+          this.ghostBatchMaterials.push(selMat);
+          const halo = new THREE.Mesh(this.shipHaloGeo, selMat);
+          halo.scale.setScalar(1.15);
+          selGroup.add(halo);
+          selGroup.position.set(placement.x, SHIP_WATER_Y + 0.10, placement.z);
+          this.ghostsGroup.add(selGroup);
+        }
+      }
+    }
+
+    // 3. Highlighted Tiles (robber, pirate, scenario_setup)
+    if (highlights.tileKind !== "none" && highlights.tileIds.size > 0) {
+      const ringColor =
+        highlights.tileKind === "robber"
+          ? 0xe84d35
+          : highlights.tileKind === "pirate"
+            ? 0x35c9d9
+            : 0xf0c248;
+      const ringEmissive =
+        highlights.tileKind === "robber"
+          ? 0x991c0d
+          : highlights.tileKind === "pirate"
+            ? 0x106a78
+            : 0x91630c;
+
+      const tileRingMat = new THREE.MeshStandardMaterial({
+        color: ringColor,
+        emissive: ringEmissive,
+        emissiveIntensity: 0.85,
+        roughness: 0.32,
+        metalness: 0.35,
+        transparent: true,
+        opacity: 0.82
+      });
+      this.ghostBatchMaterials.push(tileRingMat);
+
+      let idx = 0;
+      for (const tileId of highlights.tileIds) {
+        const tile = tileById.get(tileId);
+        if (!tile) {
+          continue;
+        }
+        const pt = boardToWorld(tile.x, tile.y, this.currentOrigin);
+        const baseY = isLandTile(tile) ? LAND_SURFACE_Y + 0.045 : WATER_LEVEL_Y + 0.06;
+        const pickKey = `tile:${tileId}`;
+
+        const ringGroup = new THREE.Group();
+        ringGroup.userData.engineOwned = true;
+        const ringMesh = new THREE.Mesh(this.tileRingGeo, tileRingMat);
+        ringGroup.add(ringMesh);
+        ringGroup.position.set(pt.x, baseY, pt.z);
+        this.ghostsGroup.add(ringGroup);
+
+        this.ghostAnimEntries.push({
+          pickKey,
+          group: ringGroup,
+          baseY,
+          phase: idx * 0.28,
+          isRingOnly: true
+        });
+
+        const colHolder = new THREE.Group();
+        colHolder.userData.engineOwned = true;
+        const colMesh = new THREE.Mesh(this.tileColliderGeo, this.invisibleMat);
+        colMesh.position.set(pt.x, baseY + 0.06, pt.z);
+        const pickData: PickTargetData = { kind: "tile", id: tileId };
+        colMesh.userData.pickTarget = pickData;
+        colHolder.add(colMesh);
+        this.ghostsGroup.add(colHolder);
+        colliders.push(colMesh);
+        idx += 1;
+      }
+    }
+
+    this.activePickColliders = colliders;
+  }
+
+  private refreshTokenHighlights(): void {
+    const roll = this.activeRollTotal;
+    const robberTileIds = new Set<string>();
+    if (this.currentBoard) {
+      for (const t of this.currentBoard.tiles) {
+        if (t.robber || t.occupant === "robber") {
+          robberTileIds.add(t.id);
+        }
+      }
+    }
+
+    for (const [tileId, entry] of this.tileEntries.entries()) {
+      if (!entry.tokenHandle) {
+        continue;
+      }
+      const active =
+        roll !== null &&
+        entry.tokenHandle.value === roll &&
+        !robberTileIds.has(tileId);
+      entry.tokenHandle.setHighlighted(active);
+    }
+  }
+
+  public resize(): void {
+    if (this.disposed) {
+      return;
+    }
+    const width = Math.max(1, this.container.clientWidth || window.innerWidth || 1280);
+    const height = Math.max(1, this.container.clientHeight || window.innerHeight || 720);
+    if (width === this.cssWidth && height === this.cssHeight) {
+      return;
+    }
+    this.cssWidth = width;
+    this.cssHeight = height;
+
+    this.renderer.setSize(width, height, false);
+    this.cameraRig.setAspect(width / height);
+  }
+
+  private startLoop(): void {
+    this.lastFrameMs = performance.now();
+    const tick = (nowMs: number): void => {
+      if (this.disposed) {
+        return;
+      }
+      this.rafId = window.requestAnimationFrame(tick);
+
+      const deltaSec = Math.min(0.05, Math.max(0.0001, (nowMs - this.lastFrameMs) / 1000));
+      this.lastFrameMs = nowMs;
+      this.elapsedSec += deltaSec;
+
+      this.updateFrame(this.elapsedSec, deltaSec);
+      this.renderFrame();
+    };
+    this.rafId = window.requestAnimationFrame(tick);
+  }
+
+  private updateFrame(elapsedSec: number, deltaSec: number): void {
+    this.oceanAndSky.update(elapsedSec);
+    this.cameraRig.update(deltaSec);
+    this.effects.update(elapsedSec, deltaSec);
+    this.diceTray.update(deltaSec);
+
+    // Per-tile biome animations (windmills, swaying pines, grazing sheep, drifting fog, gold glints) & rolled token pulse
+    for (const entry of this.tileEntries.values()) {
+      entry.updater?.update(elapsedSec, deltaSec);
+      entry.tokenHandle?.update(elapsedSec);
+    }
+
+    // Gentle ocean wave bob on ships & warships
+    for (const route of this.routeEntries.values()) {
+      if (route.routeType === "ship" || route.routeType === "warship") {
+        route.group.position.y = route.baseY + Math.sin(elapsedSec * 2.1 + route.bobPhase) * 0.022;
+        route.group.rotation.z = Math.sin(elapsedSec * 1.65 + route.bobPhase) * 0.045;
+      }
+    }
+
+    // Smooth occupant glide (robber & pirate) + wave bob on pirate ship & compass rose
+    const glideAlpha = 1 - Math.exp(-8.5 * deltaSec);
+    if (this.robberMesh && this.robberMesh.visible) {
+      this.robberMesh.position.lerp(this.robberTargetPos, glideAlpha);
+    }
+    if (this.pirateMesh && this.pirateMesh.visible) {
+      this.pirateMesh.position.x = THREE.MathUtils.lerp(this.pirateMesh.position.x, this.pirateTargetPos.x, glideAlpha);
+      this.pirateMesh.position.z = THREE.MathUtils.lerp(this.pirateMesh.position.z, this.pirateTargetPos.z, glideAlpha);
+      this.pirateMesh.position.y = this.pirateTargetPos.y + Math.sin(elapsedSec * 2.2) * 0.028;
+      this.pirateMesh.rotation.z = Math.sin(elapsedSec * 1.7) * 0.055;
+    }
+
+    if (this.pirateBlockadeRing && this.pirateBlockadeRing.visible) {
+      this.pirateBlockadeRing.rotation.y = elapsedSec * 0.45;
+    }
+
+    if (this.pirateCoveHalo && this.pirateCoveHalo.visible) {
+      const hoverBoost = this.hoveredPickKey === `pirate_frame:${PIRATE_FRAME_TILE_ID}` ? 1.12 : 1.0;
+      const pulse = (1.0 + Math.sin(elapsedSec * 4.2) * 0.07) * hoverBoost;
+      this.pirateCoveHalo.scale.set(pulse, 1, pulse);
+    }
+
+    if (this.compassRoseGroup) {
+      this.compassRoseGroup.position.y = this.compassBaseY + Math.sin(elapsedSec * 1.35) * 0.022;
+    }
+
+    // Placement ghost breathing pulse + crisp hover levitation
+    for (const ghost of this.ghostAnimEntries) {
+      const isHovered = this.hoveredPickKey === ghost.pickKey;
+      const pulse = Math.sin(elapsedSec * 3.6 + ghost.phase);
+      const lift = isHovered ? 0.14 : 0.03 + (pulse * 0.5 + 0.5) * 0.045;
+      ghost.group.position.y = THREE.MathUtils.lerp(
+        ghost.group.position.y,
+        ghost.baseY + lift,
+        1 - Math.exp(-14 * deltaSec)
+      );
+      const targetScale = isHovered
+        ? ghost.isRingOnly
+          ? 1.06
+          : 1.14
+        : 1.0 + pulse * 0.025;
+      const nextScale = THREE.MathUtils.lerp(
+        ghost.group.scale.x,
+        targetScale,
+        1 - Math.exp(-14 * deltaSec)
+      );
+      ghost.group.scale.set(nextScale, ghost.isRingOnly ? 1 : nextScale, nextScale);
+    }
+  }
+
+  private renderFrame(): void {
+    this.renderer.setScissorTest(false);
+    this.renderer.setViewport(0, 0, this.cssWidth, this.cssHeight);
+    this.renderer.render(this.scene, this.camera);
+
+    // Render physical 3D wooden & felt dice tray cleanly in bottom-right inset (zero board clipping)
+    this.diceTray.render(this.renderer, this.cssWidth, this.cssHeight);
+  }
+
+  public dispose(): void {
+    if (this.disposed) {
+      return;
+    }
+    this.disposed = true;
+
+    if (this.rafId !== null) {
+      window.cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+
+    this.unbindPointerEvents();
+    this.clearAllBoardLayers();
+
+    for (const geo of this.sharedGeos) {
+      geo.dispose();
+    }
+    for (const mat of this.sharedMats) {
+      mat.dispose();
+    }
+    this.sharedGeos.length = 0;
+    this.sharedMats.length = 0;
+
+    this.biomeFactory.dispose();
+    this.pieceFactory.dispose();
+    this.worldEntities.dispose();
+    this.effects.dispose();
+    this.tokenAndFrame.dispose();
+    this.oceanAndSky.dispose();
+    this.cameraRig.dispose();
+    this.diceTray.dispose();
+
+    this.scene.clear();
+    this.renderer.dispose();
+
+    const dom = this.renderer.domElement;
+    if (dom.parentElement === this.container) {
+      this.container.removeChild(dom);
+    }
+  }
+}

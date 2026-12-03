@@ -1,0 +1,958 @@
+{
+  "brand": {
+    "name": "Hexagonia",
+    "tagline": "Sunlit Islands, Trade Routes & Seafaring Adventures",
+    "subtitle": "Strategic tabletop board game for 3 to 6 settlers",
+    "edition": "Base Game & Seafarers"
+  },
+  "common": {
+    "loading": "Loading…",
+    "save": "Save",
+    "cancel": "Cancel",
+    "close": "Close",
+    "confirm": "Confirm",
+    "back": "Back",
+    "next": "Next",
+    "continue": "Continue",
+    "retry": "Try again",
+    "copy": "Copy",
+    "copied": "Copied",
+    "yes": "Yes",
+    "no": "No",
+    "done": "Done",
+    "reset": "Reset",
+    "search": "Search",
+    "players": "Players",
+    "player": "Player",
+    "turn": "Turn {turn}",
+    "victoryPoints": "Victory Points",
+    "victoryPointsShort": "VP",
+    "offline": "Offline",
+    "online": "Online",
+    "reconnecting": "Reconnecting…",
+    "connected": "Connected",
+    "disconnected": "Disconnected",
+    "host": "Host",
+    "ready": "Ready",
+    "notReady": "Waiting",
+    "you": "You",
+    "unknownPlayer": "Unknown",
+    "empty": "Empty",
+    "none": "None",
+    "optional": "Optional"
+  },
+  "nav": {
+    "lobby": "Harbor Lobby",
+    "room": "Game Room",
+    "match": "Match",
+    "codex": "Rulebook",
+    "settings": "Settings",
+    "admin": "Admin",
+    "signOut": "Sign out",
+    "audio": "Audio",
+    "music": "Music",
+    "language": "Language",
+    "camera": "Camera"
+  },
+  "auth": {
+    "signIn": "Sign in",
+    "signUp": "Create account",
+    "signInTitle": "Welcome back aboard",
+    "signUpTitle": "Create a settler account",
+    "subtitle": "Sign in to host game rooms and resume active matches.",
+    "username": "Username",
+    "usernamePlaceholder": "e.g. CaptainLinus",
+    "usernameHint": "3 to 24 characters, letters and digits only.",
+    "password": "Password",
+    "passwordPlaceholder": "At least 8 characters",
+    "passwordHint": "At least 8 characters to keep your account safe.",
+    "submitSignIn": "Enter the Harbor",
+    "submitSignUp": "Create account",
+    "switchToSignUp": "New here? Create an account",
+    "switchToSignIn": "Already have an account? Sign in",
+    "signingIn": "Signing in…",
+    "signingUp": "Creating account…",
+    "recaptchaHint": "Protected by anti-bot verification during registration.",
+    "welcomeBack": "Good to see you again, {username}."
+  },
+  "lobby": {
+    "title": "Harbor Lobby",
+    "subtitle": "Chart a new expedition or join a table with a room code.",
+    "createRoom": "Create New Room",
+    "creatingRoom": "Creating room…",
+    "joinByCode": "Join by Room Code",
+    "joinCodePlaceholder": "6-letter code",
+    "joinButton": "Join",
+    "joining": "Joining…",
+    "myRooms": "Your Active Rooms & Matches",
+    "myRoomsEmpty": "You are not in any rooms yet. Create a table above or join with a friend's room code.",
+    "resumeMatch": "Resume Match",
+    "enterRoom": "Enter Room",
+    "roomCode": "Code",
+    "seatCount": "{occupied} / {total} seats",
+    "statusOpen": "Open",
+    "statusInMatch": "In Match",
+    "statusClosed": "Closed",
+    "rulesBadgeBase": "Base Game",
+    "rulesBadgeSeafarers": "Seafarers",
+    "howToPlay": "Open Rulebook"
+  },
+  "room": {
+    "title": "Expedition Room",
+    "codeLabel": "Room Code",
+    "copyCode": "Copy code",
+    "codeCopied": "Room code copied",
+    "shareHint": "Share this code with your fellow settlers.",
+    "leave": "Leave Room",
+    "startMatch": "Start Match",
+    "starting": "Preparing match…",
+    "readyToggle": "Mark Ready",
+    "readyDone": "Ready (undo)",
+    "waitingForHost": "Waiting for the host to start the match.",
+    "waitingForPlayers": "Waiting for more players to take a seat…",
+    "needMinPlayers": "At least 3 players are required.",
+    "needAllReady": "All seated players must be ready.",
+    "kick": "Remove",
+    "hostBadge": "Host",
+    "seatEmpty": "Open Seat",
+    "seatJoin": "Take Seat",
+    "seatOccupied": "Occupied",
+    "seatsTitle": "Crew ({count}/6)",
+    "settingsTitle": "Scenario & Rules",
+    "rulesFamily": "Edition",
+    "familyBase": "Base Game",
+    "familySeafarers": "Seafarers",
+    "rulesPreset": "Ruleset",
+    "presetStandard": "Official",
+    "presetCustom": "Custom",
+    "scenarioLabel": "Scenario",
+    "layoutMode": "Map Layout",
+    "layoutFixed": "Fixed Official Map",
+    "layoutVariable": "Variable Shuffled Map",
+    "boardSize": "Board Size",
+    "boardStandard": "Standard (3–4)",
+    "boardExtended": "Extended (5–6)",
+    "setupMode": "Initial Setup",
+    "setupVariable": "Free Placement",
+    "setupBeginner": "Beginner Setup",
+    "turnRule": "5–6 Player Turn Rule",
+    "turnStandard": "Standard Turns",
+    "turnPaired": "Paired Players (Current)",
+    "turnSpecialBuild": "Special Building Phase",
+    "startingPlayer": "Starting Player",
+    "startRolled": "Rolled by Dice",
+    "startManual": "Selected Seat",
+    "startSeat": "Starting Seat",
+    "victoryPointsTarget": "Victory Points to Win",
+    "friendlyRobber": "Friendly Robber",
+    "friendlyRobberHint": "Robber and pirate cannot target players with 2 or fewer public victory points.",
+    "newWorldSetup": "Collaborative Map Builder",
+    "newWorldSetupHint": "Players jointly place terrains, number tokens, and harbors before settlement setup.",
+    "playerColor": "Color",
+    "colors": {
+      "red": "Red",
+      "blue": "Blue",
+      "white": "White",
+      "orange": "Orange",
+      "green": "Green",
+      "purple": "Purple"
+    }
+  },
+  "scenarios": {
+    "base": {
+      "standard": {
+        "title": "The Island of Catan",
+        "tagline": "The timeless tabletop classic on one sunlit island.",
+        "summary": "Harvest resources, trade smartly at harbors and with rivals, and build roads, settlements, and thriving cities.",
+        "victory": "10 Victory Points",
+        "highlights": [
+          "Classic 19-hex island (expands to 30 hexes for 5–6 players)",
+          "Longest Road (+2 VP) and Largest Army (+2 VP)",
+          "Pure land-based expansion without Seafarers pieces"
+        ]
+      }
+    },
+    "seafarers": {
+      "heading_for_new_shores": {
+        "title": "Heading for New Shores",
+        "tagline": "Set sail from the mainland toward distant golden islands.",
+        "summary": "Begin on the bountiful home island, then launch shipping lanes across open waters to settle rich outer islands.",
+        "victory": "14 Victory Points",
+        "highlights": [
+          "Start on the main island and voyage across open sea",
+          "+2 bonus victory points for your first settlement on each foreign island",
+          "Both the land robber and sea pirate are active"
+        ]
+      },
+      "four_islands": {
+        "title": "The Four Islands",
+        "tagline": "Four sunlit islands across open waters for 3 to 4 players.",
+        "summary": "Balance your starting shores carefully and establish early sea lanes to claim neighboring islands.",
+        "victory": "13 Victory Points",
+        "highlights": [
+          "Four distinct islands with balanced terrain yields",
+          "+2 bonus victory points for each newly settled foreign island",
+          "Designed for 3 to 4 seafarers"
+        ]
+      },
+      "six_islands": {
+        "title": "The Six Islands",
+        "tagline": "A sweeping six-island archipelago for 5 to 6 players.",
+        "summary": "The grand archipelago counterpart to Four Islands, built for sprawling shipping empires and fierce harbor races.",
+        "victory": "13 Victory Points",
+        "highlights": [
+          "Six separate islands across the extended ocean frame",
+          "+2 bonus victory points for each newly settled foreign island",
+          "Designed for 5 to 6 seafarers"
+        ]
+      },
+      "fog_islands": {
+        "title": "The Fog Islands",
+        "tagline": "Sail into uncharted mist and uncover hidden shores.",
+        "summary": "Between the known coasts lies a mysterious bank of sea fog. Every ship or road reaching its edge reveals a new hex.",
+        "victory": "12 Victory Points",
+        "highlights": [
+          "Uncharted fog hexes flip live as your routes reach them",
+          "Immediate bonus resource when revealing a productive land or gold field",
+          "Blends thrilling exploration with strategic expansion"
+        ]
+      },
+      "through_the_desert": {
+        "title": "Through the Desert",
+        "tagline": "Cross the sun-baked desert belt by caravan or by sail.",
+        "summary": "A wide desert band divides your home coast from fertile oases and outer islands rich with gold.",
+        "victory": "14 Victory Points",
+        "highlights": [
+          "Start on the fertile side of the great desert barrier",
+          "+2 bonus victory points for settling beyond the desert or on outer islands",
+          "Rewards clever blends of roads and shipping routes"
+        ]
+      },
+      "forgotten_tribe": {
+        "title": "The Forgotten Tribe",
+        "tagline": "Claim ancient coastal relics scattered along the outer rim.",
+        "summary": "Tiny outlying islands guard forgotten treasures: victory point tokens, free development cards, and placeable harbors.",
+        "victory": "13 Victory Points",
+        "highlights": [
+          "Collect victory points, development cards, and movable harbor tokens",
+          "Place claimed harbor tokens directly on your own coastal settlements",
+          "Settlements may only be built next to numbered tiles"
+        ]
+      },
+      "cloth_for_catan": {
+        "title": "Cloth for Catan",
+        "tagline": "Forge sea trade with Catanian villages for fine woven cloth.",
+        "summary": "Connect your settlements to native villages in the central waters to earn cloth tokens — every 2 cloth grant +1 victory point.",
+        "victory": "14 Victory Points (or ends when fewer than 4 villages still hold cloth)",
+        "highlights": [
+          "Three initial settlement rounds at game start",
+          "Every 2 cloth tokens equal +1 VP; villages yield cloth on their number",
+          "The pirate can even steal cloth tokens from rival fleets"
+        ]
+      },
+      "pirate_islands": {
+        "title": "The Pirate Islands",
+        "tagline": "Arm warships and storm your pirate fortress across the strait.",
+        "summary": "A ruthless pirate fleet patrols the strait every turn. Play knights to convert ships into warships and capture your matching fortress.",
+        "victory": "10 Victory Points + capture your matching pirate fortress",
+        "highlights": [
+          "Knight cards convert your ships into battle-ready warships",
+          "The pirate fleet sails every roll and raids undefended coasts",
+          "You must reach 10 VP AND capture your own pirate fortress to win"
+        ]
+      },
+      "wonders_of_catan": {
+        "title": "The Wonders of Catan",
+        "tagline": "Construct a monumental Wonder through four ambitious stages.",
+        "summary": "Meet a Wonder's prerequisites, claim its site, and race to complete all four construction levels before your rivals.",
+        "victory": "Complete a Wonder (Level 4) or reach 10 VP while leading in Wonder progress",
+        "highlights": [
+          "Each player may claim and build exactly one Wonder",
+          "Four escalating construction stages with unique resource costs",
+          "No pirate — pure focus on infrastructure, trade, and monument racing"
+        ]
+      },
+      "new_world": {
+        "title": "New World",
+        "tagline": "Chart a brand-new archipelago from every tile and harbor.",
+        "summary": "Play on a freshly generated island map or enable the collaborative World Builder to lay tiles, numbers, and ports together.",
+        "victory": "12 Victory Points",
+        "highlights": [
+          "Optional collaborative World Builder phase before founding settlements",
+          "+1 bonus victory point for each newly settled foreign island",
+          "No two expeditions ever share the same sea chart"
+        ]
+      }
+    }
+  },
+  "wonders": {
+    "great_wall": {
+      "name": "Great Wall",
+      "flavor": "An unyielding stone rampart crowning rugged peaks."
+    },
+    "great_bridge": {
+      "name": "Great Bridge",
+      "flavor": "Soaring masonry arches spanning open sea straits."
+    },
+    "grand_monument": {
+      "name": "Grand Monument",
+      "flavor": "A radiant beacon honoring generations of settlers."
+    },
+    "grand_theater": {
+      "name": "Grand Theater",
+      "flavor": "A colonnaded hall of music, drama, and celebration."
+    },
+    "grand_castle": {
+      "name": "Grand Castle",
+      "flavor": "A royal citadel towering above the trade lanes."
+    },
+    "lighthouse": {
+      "name": "Great Lighthouse",
+      "flavor": "Its golden lantern guides every fleet safely to port."
+    },
+    "great_library": {
+      "name": "Great Library",
+      "flavor": "A grand vault of sea charts, chronicles, and lore."
+    },
+    "requirements": {
+      "great_wall_marker": "Settlement or city at a Great Wall marker (!)",
+      "great_bridge_marker": "Settlement or city at a Great Bridge marker (!)",
+      "lighthouse_marker": "Settlement or city at a Lighthouse marker (!)",
+      "city_at_port_with_long_route": "City at a harbor and a trade route of length 5+",
+      "two_cities": "At least 2 cities",
+      "city_and_six_vp": "At least 1 city and 6 victory points"
+    },
+    "claim": "Claim Wonder",
+    "buildLevel": "Build Stage {level}",
+    "progress": "Stage {progress} / {max}",
+    "completed": "Completed",
+    "unclaimed": "Available",
+    "claimedBy": "Claimed by {player}",
+    "cost": "Cost per Stage",
+    "requirement": "Requirement"
+  },
+  "resources": {
+    "brick": "Brick",
+    "lumber": "Lumber",
+    "ore": "Ore",
+    "grain": "Grain",
+    "wool": "Wool",
+    "gold": "Gold",
+    "cloth": "Cloth",
+    "desert": "Desert",
+    "sea": "Sea",
+    "fog": "Fog"
+  },
+  "ports": {
+    "generic": "3:1 Harbor",
+    "brick": "2:1 Brick Harbor",
+    "lumber": "2:1 Lumber Harbor",
+    "ore": "2:1 Ore Harbor",
+    "grain": "2:1 Grain Harbor",
+    "wool": "2:1 Wool Harbor",
+    "rate": "{ratio}:1",
+    "harborToken": "Harbor Token"
+  },
+  "devCards": {
+    "title": "Development Cards",
+    "deckRemaining": "{count} left in deck",
+    "buy": "Buy Development Card",
+    "play": "Play",
+    "playedThisTurn": "Already played a development card this turn",
+    "empty": "You hold no development cards yet.",
+    "knight": {
+      "title": "Knight",
+      "short": "Knight",
+      "description": "Move the robber or pirate and steal 1 card (or convert a ship into a warship in Pirate Islands)."
+    },
+    "victory_point": {
+      "title": "Victory Point",
+      "short": "Victory Point",
+      "description": "Counts silently as +1 victory point toward your win."
+    },
+    "road_building": {
+      "title": "Road Building",
+      "short": "Road Building",
+      "description": "Immediately build up to 2 roads or ships at no cost."
+    },
+    "year_of_plenty": {
+      "title": "Year of Plenty",
+      "short": "Year of Plenty",
+      "description": "Take any 2 resource cards of your choice from the bank."
+    },
+    "monopoly": {
+      "title": "Monopoly",
+      "short": "Monopoly",
+      "description": "Name 1 resource — all other players must hand over every card of that type."
+    },
+    "blocked": {
+      "fresh": "Playable starting next turn",
+      "turn_limit": "Only 1 development card per turn",
+      "no_road_target": "No legal space for a road or ship",
+      "passive": "Counts automatically as +1 VP",
+      "scenario": "No eligible ship available to convert"
+    }
+  },
+  "phases": {
+    "room": {
+      "title": "Game Room",
+      "hint": "Waiting for the expedition to begin."
+    },
+    "scenario_setup": {
+      "title": "World Builder",
+      "hint": "Place terrain hexes, number tokens, and harbors together for the New World."
+    },
+    "setup_forward": {
+      "title": "Founding (First Round)",
+      "hint": "Place a starting settlement and an adjacent road or ship."
+    },
+    "setup_reverse": {
+      "title": "Founding (Return Round)",
+      "hint": "Place your next settlement to collect your initial resources."
+    },
+    "turn_roll": {
+      "title": "Roll Phase",
+      "hint": "Roll the dice for production, or play a development card first."
+    },
+    "turn_action": {
+      "title": "Trade & Build",
+      "hint": "Trade with players or harbors, build on the board, or end your turn."
+    },
+    "special_build": {
+      "title": "Special Building Phase",
+      "hint": "Build roads, ships, settlements, cities, or buy development cards."
+    },
+    "paired_player_action": {
+      "title": "Paired Player Turn",
+      "hint": "Build, move a ship, use maritime trade, or play development cards."
+    },
+    "robber_interrupt": {
+      "title": "Robber Event",
+      "hint": "Discard excess cards, then reposition the robber or pirate."
+    },
+    "game_over": {
+      "title": "Match Complete",
+      "hint": "A settler has claimed victory!"
+    }
+  },
+  "hud": {
+    "yourTurn": "Your Turn",
+    "waitingFor": "{player}'s Turn",
+    "turnNumber": "Turn {turn}",
+    "bank": "Bank",
+    "hand": "Your Hand",
+    "victoryPoints": "{points} / {target} VP",
+    "longestRoad": "Longest Route",
+    "largestArmy": "Largest Army",
+    "routeLength": "Route {length}",
+    "ships": "Ships",
+    "warships": "Warships",
+    "cloth": "Cloth",
+    "harborTokens": "Harbors",
+    "wonderProgress": "Wonder {progress}/4",
+    "tickerTitle": "Log",
+    "diceResult": "Roll: {total}",
+    "cameraReset": "Reset Camera",
+    "audioMute": "Mute Audio",
+    "audioUnmute": "Unmute Audio",
+    "disconnectCountdown": "Offline ({seconds}s)",
+    "roadBuildingRemaining": "Road Building: {count} free route(s) left",
+    "cardsInHand": "{count} cards",
+    "devCardCount": "{count} dev"
+  },
+  "actions": {
+    "rollDice": "Roll Dice",
+    "endTurn": "End Turn",
+    "buildRoad": "Road",
+    "buildShip": "Ship",
+    "moveShip": "Move Ship",
+    "buildSettlement": "Settlement",
+    "buildCity": "City",
+    "buyDevCard": "Dev Card",
+    "trade": "Trade",
+    "cancelMode": "Cancel",
+    "finishRoadBuilding": "Finish Road Building",
+    "attackFortress": "Attack Fortress",
+    "claimWonder": "Claim Wonder",
+    "buildWonder": "Build Wonder",
+    "placePortToken": "Place Harbor",
+    "playKnight": "Play Knight",
+    "playRoadBuilding": "Play Road Building",
+    "playYearOfPlenty": "Play Year of Plenty",
+    "playMonopoly": "Play Monopoly",
+    "convertWarship": "Arm Warship",
+    "selectTarget": "Select Target",
+    "confirm": "Confirm"
+  },
+  "prompts": {
+    "gold": {
+      "title": "Choose Gold Resources",
+      "subtitle": "Select {count} resource card(s) of your choice from the bank.",
+      "remaining": "{remaining} of {total} remaining",
+      "sources": {
+        "gold_tile": "Gold River Yield",
+        "pirate_fleet_reward": "Spoils of Sea Victory",
+        "setup_gold": "Starting Gold River Yield",
+        "fog_gold": "Gold River Discovered in Fog"
+      },
+      "submit": "Collect Resources"
+    },
+    "discard": {
+      "title": "Discard Cards (7 Rolled)",
+      "subtitle": "You hold more than 7 resources and must discard exactly {count} card(s).",
+      "waitingForOthers": "Waiting for other players to discard excess cards…",
+      "selectedProgress": "{selected} / {required} selected",
+      "submit": "Discard Selected"
+    },
+    "robber": {
+      "title": "Move Robber or Pirate",
+      "subtitle": "Select a highlighted land hex for the robber or sea hex for the pirate.",
+      "moveRobber": "Robber (Land)",
+      "movePirate": "Pirate (Sea)",
+      "moveToFrame": "Return Pirate to Frame",
+      "choosePiece": "Choose Figure",
+      "stealFrom": "Who will you steal from?",
+      "stealPrompt": "Choose an adjacent rival to draw 1 card from.",
+      "skipSteal": "Move Without Stealing"
+    },
+    "pirate": {
+      "title": "Choose Pirate Booty",
+      "subtitle": "Choose whether to steal a random resource card or 1 cloth token.",
+      "stealResource": "Random Resource",
+      "stealCloth": "Steal 1 Cloth",
+      "chooseStealType": "Booty Type",
+      "sevenStealTitle": "Seven Rolled: Raid a Rival",
+      "sevenStealSubtitle": "Pick a player to steal 1 random resource card from."
+    },
+    "steal": {
+      "title": "Steal a Card",
+      "subtitle": "Choose a player to draw 1 random resource card from.",
+      "targetCards": "{count} cards in hand",
+      "confirm": "Steal Card"
+    },
+    "coastal": {
+      "title": "Coastal Edge: Road or Ship?",
+      "subtitle": "This coastal edge supports either a land road or a sea ship.",
+      "buildRoad": "Build Road",
+      "buildShip": "Build Ship"
+    },
+    "portToken": {
+      "title": "Place Harbor Token",
+      "subtitle": "Choose a claimed harbor token and select a free coast beside your settlement.",
+      "selectPort": "Select Harbor",
+      "placeOnCoast": "Place on highlighted coast",
+      "requiredNotice": "Place your harbor token before ending your turn."
+    },
+    "newWorld": {
+      "title": "World Builder: New World",
+      "subtitle": "Collaboratively place terrains, number tokens, and harbors, then mark ready.",
+      "stages": {
+        "tiles": "1. Place Terrains",
+        "tokens": "2. Place Numbers",
+        "ports": "3. Place Harbors",
+        "ready": "4. Ready to Sail"
+      },
+      "paletteTiles": "Available Terrains",
+      "paletteTokens": "Available Numbers",
+      "palettePorts": "Available Harbors",
+      "clearTile": "Clear Tile",
+      "clearToken": "Clear Number",
+      "clearPort": "Clear Harbor",
+      "readyButton": "Confirm Map",
+      "unreadyButton": "Keep Editing",
+      "waitingPlayers": "Waiting for other players to confirm the map…",
+      "playersReady": "{ready} / {total} ready",
+      "validationHint": "Note"
+    },
+    "yearOfPlenty": {
+      "title": "Play Year of Plenty",
+      "subtitle": "Pick any 2 resources to draw from the bank.",
+      "pickTwo": "{selected} / 2 selected",
+      "confirm": "Claim Resources"
+    },
+    "monopoly": {
+      "title": "Play Monopoly",
+      "subtitle": "Choose 1 resource type to claim from every other player.",
+      "pickResource": "Select Resource",
+      "confirm": "Declare Monopoly"
+    },
+    "fortress": {
+      "title": "Assault Pirate Fortress",
+      "subtitle": "Your warships launch an attack on your matching pirate fortress.",
+      "strengthHint": "Warships on route: {count}",
+      "attackNow": "Launch Assault"
+    },
+    "wonder": {
+      "title": "Wonders of Catan",
+      "subtitle": "Claim an available Wonder site or build your next construction stage.",
+      "claimAction": "Claim Site",
+      "upgradeAction": "Build Next Stage"
+    }
+  },
+  "trade": {
+    "title": "Trade Hall",
+    "tabPlayers": "Player Trade",
+    "tabMaritime": "Harbor & Bank",
+    "give": "You Give",
+    "want": "You Want",
+    "targetAll": "All Players",
+    "targetPlayer": "Only {player}",
+    "sendOffer": "Send Offer",
+    "activeOffers": "Active Offers",
+    "incomingOffers": "Incoming Offers",
+    "outgoingOffers": "Your Offers",
+    "noOffers": "No open trade offers right now.",
+    "accept": "Accept",
+    "decline": "Decline",
+    "withdraw": "Withdraw",
+    "counterOffer": "Counter",
+    "maritimeTitle": "Bank & Harbor Exchange",
+    "maritimeRate": "Rate {ratio}:1",
+    "giveResource": "Give",
+    "receiveResource": "Receive",
+    "executeMaritime": "Complete Exchange",
+    "fromTo": "{from} → {to}",
+    "openToAll": "Open Offer",
+    "bankStock": "Bank stock: {count}"
+  },
+  "events": {
+    "starting_player_rolled": "{player} rolls highest and opens the match.",
+    "match_started": "The expedition begins! {player} takes the first turn.",
+    "beginner_setup_applied": "Beginner starting settlements have been placed.",
+    "initial_settlement_placed": "{player} founds a starting settlement.",
+    "initial_road_placed_road": "{player} lays a starting road.",
+    "initial_road_placed_ship": "{player} launches a starting ship.",
+    "initial_resources_granted": "{player} collects starting resources: {resources}.",
+    "resources_discarded": "{player} discards {count} resource card(s).",
+    "dice_rolled": "{player} rolls {d1} + {d2} = {total}.",
+    "resources_distributed": "Roll {roll}: resources produced ({summary}).",
+    "resources_distributed_none": "Roll {roll}: no resources produced.",
+    "resources_distributed_blocked": "Roll {roll}: bank short on {blocked}.",
+    "road_built": "{player} builds a road.",
+    "road_built_free": "{player} builds a free road.",
+    "ship_built": "{player} builds a ship.",
+    "ship_built_free": "{player} builds a free ship.",
+    "ship_built_warship": "{player} commissions a warship.",
+    "ship_moved": "{player} sails a ship to a new sea lane.",
+    "settlement_built": "{player} founds a new settlement.",
+    "city_built": "{player} upgrades a settlement into a city.",
+    "development_card_bought": "{player} buys a development card ({remaining} left).",
+    "development_card_played_knight": "{player} plays a Knight.",
+    "development_card_played_road_building": "{player} plays Road Building.",
+    "development_card_played_year_of_plenty": "{player} plays Year of Plenty ({r1}, {r2}).",
+    "development_card_played_monopoly": "{player} claims a Monopoly on {resource} (+{total}).",
+    "robber_moved": "{player} moves the robber.",
+    "robber_moved_stole": "{player} moves the robber and steals a card from {target}.",
+    "pirate_moved": "{player} repositions the pirate.",
+    "pirate_moved_frame": "{player} returns the pirate to the board frame.",
+    "pirate_moved_stole_resource": "{player} moves the pirate and raids a resource from {target}.",
+    "pirate_moved_stole_cloth": "{player} moves the pirate and steals 1 cloth from {target}.",
+    "pirate_fleet_moved": "The pirate fleet sails {distance} hexes ahead (strength {strength}).",
+    "pirate_fleet_attacked_won": "{player} defeats the pirate fleet ({playerStrength} vs. {pirateStrength}) and chooses 1 resource!",
+    "pirate_fleet_attacked_lost": "The pirate fleet raids {player} ({pirateStrength} vs. {playerStrength}): {discardCount} card(s) lost.",
+    "pirate_fleet_attacked_tied": "Standoff at sea: {player} holds off the pirate fleet ({playerStrength} vs. {pirateStrength}).",
+    "pirate_seven_stolen": "{player} steals a resource card from {target} on a 7.",
+    "warship_converted": "{player} converts a ship into a warship.",
+    "fog_tile_revealed_sea": "{player} parts the fog: open sea.",
+    "fog_tile_revealed_land": "{player} discovers {terrain} ({token}) in the fog!",
+    "fog_tile_revealed_land_no_token": "{player} discovers {terrain} in the fog!",
+    "fog_tile_revealed_gold": "{player} uncovers a Gold River ({token}) in the fog!",
+    "gold_resource_chosen": "{player} claims gold resources: {resources}.",
+    "scenario_setup_completed": "The New World is charted — founding begins!",
+    "harbor_token_placed": "{player} establishes a {port}.",
+    "scenario_reward_claimed_forgotten_tribe_vp": "{player} claims +1 VP from the Forgotten Tribe!",
+    "scenario_reward_claimed_forgotten_tribe_development": "{player} uncovers a Forgotten Tribe development card!",
+    "scenario_reward_claimed_forgotten_tribe_port": "{player} claims a Forgotten Tribe harbor token!",
+    "scenario_reward_claimed_cloth_village": "{player} opens cloth trade with a village (+1 cloth).",
+    "scenario_reward_claimed_island_reward_1": "{player} settles a new island (+1 VP)!",
+    "scenario_reward_claimed_island_reward_2": "{player} settles a foreign island (+2 VP)!",
+    "wonder_claimed": "{player} claims the “{wonder}” Wonder.",
+    "wonder_level_built": "{player} completes Stage {level} of “{wonder}”.",
+    "fortress_attacked_won": "{player} breaches the pirate fortress (roll {strength})!",
+    "fortress_attacked_lost": "{player}'s assault on the pirate fortress is repelled (roll {strength}).",
+    "trade_offered": "{player} proposes an open trade.",
+    "trade_offered_target": "{player} sends a trade offer to {target}.",
+    "trade_completed": "{player} and {from} complete a trade.",
+    "trade_declined": "{player} declines a trade offer.",
+    "trade_cancelled": "{player} withdraws a trade offer.",
+    "maritime_trade": "{player} trades {giveCount} {give} for {receive} by sea.",
+    "special_build_started": "Special Building Phase: {player} may build now.",
+    "paired_player_started": "Paired Turn: {player} acts now.",
+    "turn_ended": "Turn {turn}: it is {player}'s turn.",
+    "longest_road_awarded": "{player} claims Longest Road (length {length}).",
+    "longest_road_lost": "{player} loses Longest Road.",
+    "largest_army_awarded": "{player} claims Largest Army ({knights} knights).",
+    "largest_army_lost": "{player} loses Largest Army.",
+    "game_won": "{player} wins the match with {victoryPoints} victory points!"
+  },
+  "victory": {
+    "title": "Victory on the High Seas!",
+    "subtitle": "The chronicle of this expedition is complete.",
+    "winnerBanner": "{player} triumphs with {points} victory points!",
+    "youWon": "Congratulations — victory is yours!",
+    "standings": "Final Standings",
+    "stats": {
+      "vp": "Victory Points",
+      "settlements": "Settlements",
+      "cities": "Cities",
+      "roads": "Roads",
+      "ships": "Ships",
+      "warships": "Warships",
+      "knights": "Knights",
+      "cloth": "Cloth",
+      "wonders": "Wonder Stage",
+      "routeLength": "Longest Route"
+    },
+    "backToLobby": "Back to Harbor Lobby",
+    "backToRoom": "Return to Room",
+    "playAgain": "Start New Match"
+  },
+  "settings": {
+    "title": "Settings",
+    "audioSection": "Audio & Soundtrack",
+    "masterVolume": "Master Volume",
+    "musicVolume": "Music",
+    "sfxVolume": "Sound Effects",
+    "muteAll": "Mute all audio",
+    "soundtrack": "Soundtrack",
+    "nowPlaying": "Now Playing",
+    "playMusic": "Play Music",
+    "pauseMusic": "Pause Music",
+    "nextTrack": "Next Track",
+    "prevTrack": "Previous Track",
+    "graphicsSection": "Graphics & Craft",
+    "qualityTier": "Visual Quality",
+    "quality": {
+      "low": "Performance",
+      "medium": "Balanced",
+      "high": "High",
+      "ultra": "Ultra"
+    },
+    "cameraSection": "Camera",
+    "cameraPreset": "Camera Angle",
+    "camera": {
+      "isometric": "Tabletop Classic",
+      "tactical": "Tactical Overhead",
+      "dramatic": "Horizon View"
+    },
+    "interfaceSection": "Interface & Controls",
+    "language": "Language",
+    "languageDe": "Deutsch",
+    "languageEn": "English",
+    "haptics": "Tactile Haptics",
+    "hapticsHint": "Short, crisp pulses on builds, dice rolls, and key events.",
+    "showHotkeys": "Show Hotkey Badges",
+    "showHotkeysHint": "Displays keyboard shortcut hints on action buttons."
+  },
+  "codex": {
+    "title": "Settlers & Seafarers Rulebook",
+    "subtitle": "Build costs, expansion mechanics, and scenario guides at a glance.",
+    "tabs": {
+      "basics": "Basics",
+      "costs": "Build Costs",
+      "scenarios": "Scenarios",
+      "wonders": "Wonders",
+      "controls": "Controls"
+    },
+    "costsTitle": "Building Costs",
+    "controlsTitle": "Table Controls & Shortcuts",
+    "seafarersTitle": "Seafarers Rules",
+    "scenarioRulesTitle": "Scenario Guide",
+    "victoryGoal": "Victory Condition",
+    "basics": {
+      "turnFlow": "Each turn begins with rolling the dice. On a 7, players holding more than 7 cards discard half, then the robber or pirate moves.",
+      "routes": "Roads connect land vertices while ships span sea and coastal edges. Transitioning between road and ship requires your own settlement or city.",
+      "shipMove": "Once per turn you may relocate the open end of a shipping lane — unless it was built this turn or is blocked by the pirate.",
+      "trade": "Negotiate trades with the active player or exchange 4:1 with the bank (3:1 or 2:1 via your harbors)."
+    },
+    "keyBindings": {
+      "roll": "Space — Roll Dice",
+      "endTurn": "E — End Turn",
+      "road": "1 — Build Road",
+      "ship": "2 — Build Ship",
+      "settlement": "3 — Build Settlement",
+      "city": "4 — Upgrade City",
+      "trade": "T — Open Trade Hall",
+      "cancel": "Esc — Cancel selection or close panel",
+      "camera": "Drag — Pan & Orbit, Scroll / Pinch — Zoom"
+    }
+  },
+  "admin": {
+    "title": "Administration",
+    "subtitle": "Manage user accounts, open rooms, and active matches.",
+    "tabs": {
+      "users": "Users",
+      "rooms": "Rooms",
+      "matches": "Matches"
+    },
+    "createUser": "Create User",
+    "editUser": "Edit",
+    "deleteUser": "Delete",
+    "confirmDeleteUser": "Permanently delete user {username}?",
+    "roleUser": "Player",
+    "roleAdmin": "Administrator",
+    "closeRoom": "Close Room",
+    "deleteMatch": "End Match",
+    "resetMatch": "Reset to Room",
+    "noUsers": "No users found.",
+    "noRooms": "No active rooms.",
+    "noMatches": "No active matches.",
+    "createdAt": "Created",
+    "updatedAt": "Updated",
+    "status": "Status",
+    "actions": "Actions"
+  },
+  "errors": {
+    "generic": {
+      "unknown": "Something went wrong. Please try again.",
+      "internal": "Internal server error. Please try again shortly."
+    },
+    "validation": {
+      "invalid_input": "Invalid input. Please review your entries.",
+      "username_too_short": "Username must be at least {minimum} characters long.",
+      "username_too_long": "Username may be at most {maximum} characters long.",
+      "username_invalid": "Invalid username.",
+      "username_invalid_characters": "Username may only contain letters and digits.",
+      "password_too_short": "Password must be at least {minimum} characters long.",
+      "password_too_long": "Password may be at most {maximum} characters long.",
+      "seat_invalid": "Invalid seat selected.",
+      "ready_invalid": "Invalid ready state.",
+      "room_settings_required": "Choose at least one room setting to update.",
+      "starting_player_settings_required": "Provide valid starting player settings.",
+      "user_update_required": "Update at least one user field."
+    },
+    "auth": {
+      "username_taken": "That username is already taken.",
+      "invalid_credentials": "Incorrect username or password.",
+      "not_authenticated": "Please sign in to continue.",
+      "admin_required": "Administrator access is required for this area.",
+      "user_not_found": "User account not found.",
+      "recaptcha_token_missing": "Please complete the verification check first.",
+      "recaptcha_verification_failed": "Verification could not be confirmed. Please try again."
+    },
+    "admin": {
+      "user_not_found": "The selected user account was not found.",
+      "last_admin_role_required": "The last administrator cannot be demoted.",
+      "cannot_delete_current_admin": "You cannot delete your own active administrator account.",
+      "last_admin_delete_forbidden": "The last administrator account cannot be deleted."
+    },
+    "room": {
+      "not_found": "This room does not exist or has been closed.",
+      "closed_to_new_players": "This room is no longer accepting new players.",
+      "no_free_seat": "No open seat is left in this room.",
+      "leave_requires_reconnect": "You cannot leave a room while its match is running.",
+      "kick_only_in_lobby": "Players can only be removed before the match starts.",
+      "kick_only_host": "Only the host may remove players from the room.",
+      "kick_self_forbidden": "You cannot remove yourself.",
+      "player_not_in_room": "That player is not seated in this room.",
+      "ready_after_start_forbidden": "Ready state cannot be changed after the match begins.",
+      "ready_requires_seat": "Take a seat in the room first.",
+      "settings_only_host": "Only the host may change room settings.",
+      "settings_only_in_lobby": "Room settings can only be changed while the room is open.",
+      "manual_start_player_only": "Choosing a starting seat requires manual starting player mode.",
+      "start_player_not_in_room": "The chosen starting seat is not occupied.",
+      "start_only_owner": "Only the host can start the match.",
+      "match_already_active": "A match is already active in this room.",
+      "invalid_player_count": "Between 3 and 6 players must be seated to start.",
+      "all_players_must_be_ready": "All seated players must be marked ready."
+    },
+    "match": {
+      "not_found": "This match could not be found.",
+      "player_not_in_match": "You are not a participant in this match.",
+      "terminated": {
+        "admin_removed_user": "The match ended because {username} was removed by an administrator.",
+        "admin_stopped": "The match was stopped by an administrator.",
+        "admin_repair": "The match was reset to its room for maintenance.",
+        "schema_mismatch": "The match was reset to its room after a rules update.",
+        "player_evicted": "The match ended because a player remained disconnected.",
+        "player_evicted_named": "The match ended because {username} remained disconnected."
+      }
+    },
+    "game": {
+      "already_over": "This match has already ended.",
+      "gold_selection_pending": "A pending gold resource choice must be resolved first.",
+      "pending_development_effect": "Finish your active Road Building card first.",
+      "action_phase_not_allowed": "That action is not allowed in the current phase.",
+      "unknown_action": "Unknown match action ({actionType}).",
+      "starting_player_unresolved": "Unable to determine the starting player.",
+      "initial_settlement_not_expected": "A starting settlement is not expected right now.",
+      "initial_settlement_not_allowed": "You cannot place a starting settlement on that intersection.",
+      "initial_road_not_expected": "A starting road or ship is not expected right now.",
+      "initial_road_not_allowed": "You cannot place a starting route on that edge.",
+      "robber_state_missing": "Robber state is missing.",
+      "discard_not_pending": "You do not need to discard any cards right now.",
+      "discard_invalid": "Select the exact number of cards you own to discard.",
+      "ship_move_limit_reached": "You have already moved a ship this turn.",
+      "ship_move_invalid": "That destination is not legal for the chosen ship.",
+      "ship_not_movable": "That ship cannot be moved right now.",
+      "cities_unavailable": "All 4 of your cities are already on the board.",
+      "no_own_settlement": "You do not have a settlement to upgrade there.",
+      "development_deck_empty": "The development card deck is empty.",
+      "scenario_action_unavailable": "That scenario action is not available there right now.",
+      "free_road_not_available": "No legal placement is available for Road Building.",
+      "free_road_not_allowed": "You cannot place a free route on that edge.",
+      "road_building_requires_one_road": "Place at least one road or ship before finishing Road Building.",
+      "bank_cannot_pay": "The bank does not have enough matching resource cards left.",
+      "robber_state_inactive": "The robber or pirate cannot be moved right now.",
+      "robber_unavailable": "The land robber is not used in this scenario.",
+      "robber_discard_first": "All affected players must finish discarding first.",
+      "robber_must_move": "The robber must move to a different legal land hex.",
+      "robber_target_required": "Choose a rival to steal from.",
+      "robber_target_invalid": "Invalid robber target.",
+      "pirate_must_move": "The pirate must move to a different legal sea hex.",
+      "pirate_target_required": "Choose a rival for the pirate raid.",
+      "pirate_target_invalid": "Invalid pirate target.",
+      "pirate_steal_type_required": "Choose whether to steal a resource or 1 cloth token.",
+      "gold_selection_not_pending": "You do not have a pending gold choice.",
+      "gold_selection_invalid": "Choose the exact required number of valid resources.",
+      "wonder_not_available": "That Wonder is unavailable or its prerequisite is not yet met.",
+      "wonder_not_owned": "You can only upgrade your own unfinished Wonder.",
+      "fortress_not_available": "That pirate fortress cannot be attacked right now.",
+      "harbor_token_placement_required": "Place your claimed harbor token on a coastal settlement first.",
+      "roads_unavailable": "All 15 of your roads are already placed.",
+      "ships_unavailable": "All 15 of your ships are already at sea.",
+      "road_occupied": "That edge is already occupied.",
+      "settlements_unavailable": "All available settlements are already placed.",
+      "intersection_occupied": "That intersection is occupied or too close to another settlement.",
+      "road_must_connect": "A road must connect to your land network.",
+      "ship_must_connect": "A ship must connect to your coast or fleet and must not be blocked by the pirate.",
+      "route_type_invalid": "Invalid route type for that edge.",
+      "route_type_required": "Choose either road or ship on this coastal edge.",
+      "settlement_requires_road": "A settlement must connect to one of your roads or ships.",
+      "one_development_per_turn": "You may only play one development card per turn.",
+      "development_not_playable": "That development card cannot be played right now.",
+      "resources_insufficient": "You do not have enough resources for that action.",
+      "no_active_road_building": "No Road Building card is currently active.",
+      "turn_other_player": "It is not your turn.",
+      "unknown_player": "Player not found in this match.",
+      "unknown_tile": "Selected tile was not found.",
+      "unknown_vertex": "Selected intersection was not found.",
+      "unknown_edge": "Selected edge was not found.",
+      "scenario_setup_tiles_remaining": "Place all remaining terrain and sea hexes first.",
+      "scenario_setup_tokens_remaining": "Place all remaining number tokens on resource hexes.",
+      "scenario_setup_ports_remaining": "Place all remaining harbor tokens along the coast.",
+      "scenario_setup_gold_red_number": "Red numbers (6 and 8) cannot be placed on Gold River tiles.",
+      "scenario_setup_red_numbers_adjacent": "Red numbers (6 and 8) cannot be adjacent to each other.",
+      "scenario_setup_pool_empty": "No more tiles or tokens of that type remain in the pool.",
+      "scenario_setup_not_ready": "The map setup is not valid and complete yet."
+    },
+    "trade": {
+      "resources_unavailable": "You do not have all the resources offered.",
+      "empty": "A trade offer cannot be empty.",
+      "self_forbidden": "You cannot trade with yourself.",
+      "partner_invalid": "Invalid trade partner.",
+      "active_player_self_target_forbidden": "You cannot address a trade offer to yourself.",
+      "counter_must_target_active_player": "Counter-offers must be directed to the active player.",
+      "inactive": "This trade offer is no longer active.",
+      "cannot_accept": "You cannot accept this trade offer.",
+      "insufficient_resources": "One of the players no longer has enough resources.",
+      "cannot_decline": "You cannot decline this trade offer.",
+      "only_offer_owner_can_withdraw": "Only the creator may withdraw a trade offer.",
+      "harbor_rate_invalid": "The offered amount does not match your maritime trade ratio.",
+      "harbor_distribution_invalid": "The requested resources do not match your offered amount.",
+      "receive_required": "Choose at least one resource to receive.",
+      "resources_must_differ": "You cannot trade a resource for the exact same type.",
+      "maritime_not_possible": "Maritime trade is not possible — check your hand and bank stock."
+    }
+  }
+}

@@ -1,0 +1,694 @@
+import * as THREE from "three";
+
+const DIE_SIZE = 0.88;
+const DIE_HALF = DIE_SIZE * 0.5;
+const FELT_Y = 0.08;
+const REST_Y = FELT_Y + DIE_HALF;
+const ROLL_DURATION_SEC = 1.05;
+
+const X_AXIS = new THREE.Vector3(1, 0, 0);
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
+const Z_AXIS = new THREE.Vector3(0, 0, 1);
+
+// BoxGeometry group indices: 0:+X, 1:-X, 2:+Y, 3:-Y, 4:+Z, 5:-Z
+const BOX_FACE_VALUES: readonly number[] = [3, 4, 1, 6, 2, 5];
+
+function clamp(v: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, v));
+}
+
+function createRoundedDieGeometry(size: number, bevelRadius: number, segments = 4): THREE.BoxGeometry {
+  const geo = new THREE.BoxGeometry(size, size, size, segments, segments, segments);
+  const posAttr = geo.getAttribute("position");
+  const normAttr = geo.getAttribute("normal");
+  if (!posAttr || !normAttr) {
+    return geo;
+  }
+
+  const half = size * 0.5;
+  const inner = Math.max(0.01, half - bevelRadius);
+
+  for (let i = 0; i < posAttr.count; i += 1) {
+    const x = posAttr.getX(i);
+    const y = posAttr.getY(i);
+    const z = posAttr.getZ(i);
+
+    const cx = clamp(x, -inner, inner);
+    const cy = clamp(y, -inner, inner);
+    const cz = clamp(z, -inner, inner);
+
+    const dx = x - cx;
+    const dy = y - cy;
+    const dz = z - cz;
+    const len = Math.hypot(dx, dy, dz);
+
+    if (len > 1e-6) {
+      const nx = dx / len;
+      const ny = dy / len;
+      const nz = dz / len;
+      posAttr.setXYZ(i, cx + nx * bevelRadius, cy + ny * bevelRadius, cz + nz * bevelRadius);
+      normAttr.setXYZ(i, nx, ny, nz);
+    }
+  }
+
+  posAttr.needsUpdate = true;
+  normAttr.needsUpdate = true;
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+function createDieFaceTexture(
+  value: number,
+  variant: "ivory" | "amber"
+): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+
+  if (ctx) {
+    // Tactile warm ivory / carved bone face gradient
+    const grad = ctx.createRadialGradient(size * 0.42, size * 0.38, 12, size * 0.5, size * 0.5, size * 0.72);
+    if (variant === "ivory") {
+      grad.addColorStop(0, "#fdf9ef");
+      grad.addColorStop(0.68, "#f3e7ce");
+      grad.addColorStop(1, "#dfd0b0");
+    } else {
+      grad.addColorStop(0, "#f9eed4");
+      grad.addColorStop(0.68, "#ebd6aa");
+      grad.addColorStop(1, "#d3b784");
+    }
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+
+    // Subtle carved inlay border
+    ctx.strokeStyle = variant === "ivory" ? "rgba(130, 102, 62, 0.22)" : "rgba(122, 82, 40, 0.28)";
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.roundRect(18, 18, size - 36, size - 36, 28);
+    ctx.stroke();
+
+    const pipCoords: Record<number, ReadonlyArray<readonly [number, number]>> = {
+      1: [[0.5, 0.5]],
+      2: [
+        [0.29, 0.29],
+        [0.71, 0.71]
+      ],
+      3: [
+        [0.28, 0.28],
+        [0.5, 0.5],
+        [0.72, 0.72]
+      ],
+      4: [
+        [0.29, 0.29],
+        [0.71, 0.29],
+        [0.29, 0.71],
+        [0.71, 0.71]
+      ],
+      5: [
+        [0.28, 0.28],
+        [0.72, 0.28],
+        [0.5, 0.5],
+        [0.28, 0.72],
+        [0.72, 0.72]
+      ],
+      6: [
+        [0.29, 0.26],
+        [0.71, 0.26],
+        [0.29, 0.5],
+        [0.71, 0.5],
+        [0.29, 0.74],
+        [0.71, 0.74]
+      ]
+    };
+
+    const pips = pipCoords[value] ?? pipCoords[1] ?? [];
+    const pipRadius = value === 1 ? 27 : 20;
+    const isCrimsonPip = value === 1 || value === 6;
+
+    for (const [nx, ny] of pips) {
+      const px = nx * size;
+      const py = ny * size;
+
+      // Subtle carved recess highlight underneath pip
+      ctx.fillStyle = "rgba(255, 250, 240, 0.65)";
+      ctx.beginPath();
+      ctx.arc(px + 2, py + 2.5, pipRadius + 1.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Recessed pip body
+      const pipGrad = ctx.createRadialGradient(px - 4, py - 4, 2, px, py, pipRadius);
+      if (isCrimsonPip) {
+        pipGrad.addColorStop(0, "#d83c2e");
+        pipGrad.addColorStop(0.65, "#a82419");
+        pipGrad.addColorStop(1, "#6d140d");
+      } else {
+        pipGrad.addColorStop(0, "#433123");
+        pipGrad.addColorStop(0.65, "#251a12");
+        pipGrad.addColorStop(1, "#120c08");
+      }
+      ctx.fillStyle = pipGrad;
+      ctx.beginPath();
+      ctx.arc(px, py, pipRadius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function createFeltTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+
+  if (ctx) {
+    const grad = ctx.createRadialGradient(size * 0.5, size * 0.5, 16, size * 0.5, size * 0.5, size * 0.55);
+    grad.addColorStop(0, "#1f6858");
+    grad.addColorStop(0.75, "#164e42");
+    grad.addColorStop(1, "#0f372e");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+
+    // Subtle inlaid golden compass ring in center of baize
+    ctx.strokeStyle = "rgba(218, 177, 94, 0.22)";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(size * 0.5, size * 0.5, size * 0.34, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = "rgba(218, 177, 94, 0.14)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(size * 0.5, size * 0.5, size * 0.28, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Fine deterministic woven felt grain
+    let seed = 1337;
+    for (let i = 0; i < 1800; i += 1) {
+      seed = (seed * 16807) % 2147483647;
+      const x = (seed % size);
+      seed = (seed * 16807) % 2147483647;
+      const y = (seed % size);
+      ctx.fillStyle = i % 2 === 0 ? "rgba(255,255,255,0.035)" : "rgba(0,0,0,0.05)";
+      ctx.fillRect(x, y, 2, 2);
+    }
+  }
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function createContactShadowTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    const grad = ctx.createRadialGradient(size * 0.5, size * 0.5, 6, size * 0.5, size * 0.5, size * 0.48);
+    grad.addColorStop(0, "rgba(6, 18, 14, 0.58)");
+    grad.addColorStop(0.58, "rgba(6, 18, 14, 0.28)");
+    grad.addColorStop(1, "rgba(6, 18, 14, 0.0)");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function getFaceUpQuaternion(value: number): THREE.Quaternion {
+  const q = new THREE.Quaternion();
+  switch (clamp(Math.round(value), 1, 6)) {
+    case 1:
+      // +Y is already up
+      return q;
+    case 6:
+      // -Y -> +Y
+      return q.setFromAxisAngle(X_AXIS, Math.PI);
+    case 2:
+      // +Z -> +Y
+      return q.setFromAxisAngle(X_AXIS, -Math.PI * 0.5);
+    case 5:
+      // -Z -> +Y
+      return q.setFromAxisAngle(X_AXIS, Math.PI * 0.5);
+    case 3:
+      // +X -> +Y
+      return q.setFromAxisAngle(Z_AXIS, Math.PI * 0.5);
+    case 4:
+      // -X -> +Y
+      return q.setFromAxisAngle(Z_AXIS, -Math.PI * 0.5);
+    default:
+      return q;
+  }
+}
+
+interface DieAnimState {
+  mesh: THREE.Mesh;
+  shadowMesh: THREE.Mesh;
+  startPos: THREE.Vector3;
+  endPos: THREE.Vector3;
+  targetQuat: THREE.Quaternion;
+  spinAxis: THREE.Vector3;
+  spinTurns: number;
+  bouncePhaseOffset: number;
+}
+
+export class DiceTray3D {
+  private readonly trayScene = new THREE.Scene();
+  private readonly trayCamera = new THREE.PerspectiveCamera(35, 1, 0.1, 30);
+  private readonly trayRoot = new THREE.Group();
+
+  private readonly geometries: THREE.BufferGeometry[] = [];
+  private readonly materials: THREE.Material[] = [];
+  private readonly textures: THREE.Texture[] = [];
+
+  private readonly diceStates: [DieAnimState, DieAnimState];
+  private readonly tempQuat = new THREE.Quaternion();
+  private readonly tempSpinQuat = new THREE.Quaternion();
+  private readonly savedViewport = new THREE.Vector4();
+  private readonly savedScissor = new THREE.Vector4();
+
+  private currentDice: [number, number] | null = null;
+  private visible = false;
+  private visibilityBlend = 0;
+  private rolling = false;
+  private rollElapsed = 0;
+  private rollSeed = 17;
+
+  constructor() {
+    this.trayCamera.position.set(0, 5.2, 4.1);
+    this.trayCamera.lookAt(0, 0.25, 0.05);
+
+    // Warm tabletop studio lighting tailored for the dice inset
+    const keyLight = new THREE.DirectionalLight(0xfff2d8, 2.35);
+    keyLight.position.set(3.5, 7.5, 4.2);
+    this.trayScene.add(keyLight);
+
+    const fillLight = new THREE.HemisphereLight(0xbbe0f7, 0x3b2a1c, 1.15);
+    this.trayScene.add(fillLight);
+
+    const rimLight = new THREE.DirectionalLight(0xffd28d, 0.85);
+    rimLight.position.set(-4.2, 4.0, -3.5);
+    this.trayScene.add(rimLight);
+
+    this.trayScene.add(this.trayRoot);
+
+    this.buildOctagonalTray();
+    this.diceStates = [
+      this.createDie("ivory", -0.62, 0.08),
+      this.createDie("amber", 0.62, -0.08)
+    ];
+
+    this.trayRoot.scale.setScalar(0.001);
+  }
+
+  private trackGeo<T extends THREE.BufferGeometry>(geo: T): T {
+    this.geometries.push(geo);
+    return geo;
+  }
+
+  private trackMat<T extends THREE.Material>(mat: T): T {
+    this.materials.push(mat);
+    return mat;
+  }
+
+  private trackTex<T extends THREE.Texture>(tex: T): T {
+    this.textures.push(tex);
+    return tex;
+  }
+
+  private buildOctagonalTray(): void {
+    const walnutMat = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x5d3920,
+        roughness: 0.56,
+        metalness: 0.08
+      })
+    );
+    const darkWalnutMat = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x3c2313,
+        roughness: 0.68,
+        metalness: 0.05
+      })
+    );
+    const brassMat = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xd4a448,
+        roughness: 0.28,
+        metalness: 0.82
+      })
+    );
+    const feltTex = this.trackTex(createFeltTexture());
+    const feltMat = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        map: feltTex,
+        roughness: 0.94,
+        metalness: 0.02
+      })
+    );
+
+    // Solid carved walnut base slab
+    const baseGeo = this.trackGeo(new THREE.CylinderGeometry(2.02, 2.12, 0.22, 8));
+    const baseMesh = new THREE.Mesh(baseGeo, darkWalnutMat);
+    baseMesh.position.y = -0.05;
+    baseMesh.rotation.y = Math.PI / 8;
+    this.trayRoot.add(baseMesh);
+
+    // Recessed emerald-teal baize felt floor
+    const feltGeo = this.trackGeo(new THREE.CylinderGeometry(1.74, 1.74, 0.05, 8));
+    const feltMesh = new THREE.Mesh(feltGeo, feltMat);
+    feltMesh.position.y = FELT_Y - 0.025;
+    feltMesh.rotation.y = Math.PI / 8;
+    this.trayRoot.add(feltMesh);
+
+    // 8 carved walnut tray side rails forming a clean octagonal bowl wall
+    const wallGeo = this.trackGeo(new THREE.BoxGeometry(1.52, 0.42, 0.24));
+    const rivetGeo = this.trackGeo(new THREE.SphereGeometry(0.052, 10, 8));
+    const wallRadius = 1.78;
+    const cornerRadius = 1.92;
+
+    for (let i = 0; i < 8; i += 1) {
+      const wallAngle = (i / 8) * Math.PI * 2;
+      const wall = new THREE.Mesh(wallGeo, walnutMat);
+      wall.position.set(
+        Math.sin(wallAngle) * wallRadius,
+        0.22,
+        Math.cos(wallAngle) * wallRadius
+      );
+      wall.rotation.y = wallAngle;
+      this.trayRoot.add(wall);
+
+      // Burnished brass corner studs along the upper rim
+      const cornerAngle = wallAngle + Math.PI / 8;
+      const rivet = new THREE.Mesh(rivetGeo, brassMat);
+      rivet.position.set(
+        Math.sin(cornerAngle) * cornerRadius,
+        0.43,
+        Math.cos(cornerAngle) * cornerRadius
+      );
+      rivet.scale.y = 0.55;
+      this.trayRoot.add(rivet);
+    }
+
+    // Beveled brass inner & outer lip rings
+    const innerBrassGeo = this.trackGeo(new THREE.TorusGeometry(1.69, 0.036, 10, 8));
+    innerBrassGeo.rotateX(Math.PI / 2);
+    innerBrassGeo.rotateY(Math.PI / 8);
+    const innerBrass = new THREE.Mesh(innerBrassGeo, brassMat);
+    innerBrass.position.y = 0.42;
+    this.trayRoot.add(innerBrass);
+
+    const outerBrassGeo = this.trackGeo(new THREE.TorusGeometry(1.97, 0.03, 10, 8));
+    outerBrassGeo.rotateX(Math.PI / 2);
+    outerBrassGeo.rotateY(Math.PI / 8);
+    const outerBrass = new THREE.Mesh(outerBrassGeo, brassMat);
+    outerBrass.position.y = 0.09;
+    this.trayRoot.add(outerBrass);
+  }
+
+  private createDie(variant: "ivory" | "amber", restX: number, restZ: number): DieAnimState {
+    const dieGeo = this.trackGeo(createRoundedDieGeometry(DIE_SIZE, 0.095, 4));
+    const faceMaterials = BOX_FACE_VALUES.map((faceValue) => {
+      const tex = this.trackTex(createDieFaceTexture(faceValue, variant));
+      return this.trackMat(
+        new THREE.MeshStandardMaterial({
+          map: tex,
+          roughness: 0.36,
+          metalness: 0.04
+        })
+      );
+    });
+
+    const mesh = new THREE.Mesh(dieGeo, faceMaterials);
+    mesh.position.set(restX, REST_Y, restZ);
+    this.trayRoot.add(mesh);
+
+    const shadowTex = this.trackTex(createContactShadowTexture());
+    const shadowMat = this.trackMat(
+      new THREE.MeshBasicMaterial({
+        map: shadowTex,
+        transparent: true,
+        opacity: 0.72,
+        depthWrite: false
+      })
+    );
+    const shadowGeo = this.trackGeo(new THREE.PlaneGeometry(DIE_SIZE * 1.48, DIE_SIZE * 1.48));
+    shadowGeo.rotateX(-Math.PI / 2);
+    const shadowMesh = new THREE.Mesh(shadowGeo, shadowMat);
+    shadowMesh.position.set(restX, FELT_Y + 0.006, restZ);
+    this.trayRoot.add(shadowMesh);
+
+    return {
+      mesh,
+      shadowMesh,
+      startPos: new THREE.Vector3(restX, REST_Y, restZ),
+      endPos: new THREE.Vector3(restX, REST_Y, restZ),
+      targetQuat: new THREE.Quaternion(),
+      spinAxis: new THREE.Vector3(1, 0.4, 0.6).normalize(),
+      spinTurns: 3,
+      bouncePhaseOffset: 0
+    };
+  }
+
+  private nextRand(): number {
+    this.rollSeed = (this.rollSeed * 1664525 + 1013904223) >>> 0;
+    return this.rollSeed / 4294967296;
+  }
+
+  public setDice(dice: [number, number] | null): void {
+    if (!dice) {
+      this.visible = false;
+      this.currentDice = null;
+      return;
+    }
+
+    const sameRoll =
+      this.currentDice !== null &&
+      this.currentDice[0] === dice[0] &&
+      this.currentDice[1] === dice[1];
+
+    this.visible = true;
+    if (sameRoll) {
+      return;
+    }
+
+    this.currentDice = [dice[0], dice[1]];
+    if (!this.rolling) {
+      this.snapToDice(dice);
+    }
+  }
+
+  private snapToDice(dice: [number, number]): void {
+    const restingSpots: readonly [readonly [number, number], readonly [number, number]] = [
+      [-0.58, 0.14],
+      [0.60, -0.12]
+    ];
+    for (let i = 0; i < 2; i += 1) {
+      const state = this.diceStates[i];
+      const spot = restingSpots[i];
+      const val = dice[i];
+      if (!state || !spot || val === undefined) {
+        continue;
+      }
+      const yaw = (i === 0 ? 0.24 : -0.32);
+      const faceQuat = getFaceUpQuaternion(val);
+      const yawQuat = new THREE.Quaternion().setFromAxisAngle(Y_AXIS, yaw);
+      state.targetQuat.copy(yawQuat).multiply(faceQuat);
+      state.mesh.quaternion.copy(state.targetQuat);
+      state.endPos.set(spot[0], REST_Y, spot[1]);
+      state.mesh.position.copy(state.endPos);
+      state.shadowMesh.position.set(spot[0], FELT_Y + 0.006, spot[1]);
+      state.shadowMesh.scale.setScalar(1);
+    }
+  }
+
+  public triggerRoll(dice: [number, number]): void {
+    this.currentDice = [dice[0], dice[1]];
+    this.visible = true;
+    this.rolling = true;
+    this.rollElapsed = 0;
+
+    // Pick non-overlapping final positions inside the octagonal baize bed
+    const spreadAngle = (this.nextRand() - 0.5) * 0.65;
+    const dist = 0.64 + this.nextRand() * 0.14;
+    const cosA = Math.cos(spreadAngle);
+    const sinA = Math.sin(spreadAngle);
+
+    const endTargets: readonly [THREE.Vector3, THREE.Vector3] = [
+      new THREE.Vector3(-cosA * dist, REST_Y, -sinA * dist + (this.nextRand() - 0.5) * 0.18),
+      new THREE.Vector3(cosA * dist, REST_Y, sinA * dist + (this.nextRand() - 0.5) * 0.18)
+    ];
+
+    const startOrigins: readonly [THREE.Vector3, THREE.Vector3] = [
+      new THREE.Vector3(-1.15, REST_Y + 1.95, -0.92),
+      new THREE.Vector3(1.12, REST_Y + 2.25, -0.78)
+    ];
+
+    for (let i = 0; i < 2; i += 1) {
+      const state = this.diceStates[i];
+      const startOrigin = startOrigins[i];
+      const endTarget = endTargets[i];
+      const val = dice[i];
+      if (!state || !startOrigin || !endTarget || val === undefined) {
+        continue;
+      }
+
+      state.startPos.copy(startOrigin);
+      state.endPos.copy(endTarget);
+
+      const yaw = (this.nextRand() - 0.5) * 1.1;
+      const faceQuat = getFaceUpQuaternion(val);
+      const yawQuat = new THREE.Quaternion().setFromAxisAngle(Y_AXIS, yaw);
+      state.targetQuat.copy(yawQuat).multiply(faceQuat);
+
+      state.spinAxis
+        .set(
+          (this.nextRand() - 0.5) * 2.0 + (i === 0 ? 0.8 : -0.8),
+          (this.nextRand() - 0.5) * 0.7,
+          (this.nextRand() - 0.5) * 2.0 + 0.6
+        )
+        .normalize();
+      state.spinTurns = 2.5 + this.nextRand() * 1.5;
+      state.bouncePhaseOffset = i * 0.08;
+    }
+  }
+
+  public update(deltaSec: number): void {
+    const dt = Math.min(0.05, Math.max(0.0001, deltaSec));
+
+    const targetBlend = this.visible ? 1 : 0;
+    const blendRate = this.visible ? 9.0 : 6.5;
+    this.visibilityBlend += (targetBlend - this.visibilityBlend) * (1 - Math.exp(-blendRate * dt));
+    if (Math.abs(this.visibilityBlend - targetBlend) < 0.002) {
+      this.visibilityBlend = targetBlend;
+    }
+
+    // Subtle elastic spring scale for the wooden tray appearance
+    const s = Math.max(0.001, this.visibilityBlend);
+    const overshoot = this.visible && this.visibilityBlend < 0.99
+      ? 1 + Math.sin(this.visibilityBlend * Math.PI) * 0.06
+      : 1;
+    this.trayRoot.scale.setScalar(s * overshoot);
+    this.trayRoot.position.y = (1 - this.visibilityBlend) * -0.45;
+
+    if (!this.rolling) {
+      return;
+    }
+
+    this.rollElapsed += dt;
+    const rawT = clamp(this.rollElapsed / ROLL_DURATION_SEC, 0, 1);
+
+    for (const state of this.diceStates) {
+      const localT = clamp((rawT - state.bouncePhaseOffset * 0.4) / (1 - state.bouncePhaseOffset * 0.4), 0, 1);
+      // Horizontal glide with smooth ease-out deceleration
+      const horizEase = 1 - Math.pow(1 - localT, 3);
+      const x = THREE.MathUtils.lerp(state.startPos.x, state.endPos.x, horizEase);
+      const z = THREE.MathUtils.lerp(state.startPos.z, state.endPos.z, horizEase);
+
+      // Multi-bounce gravity curve landing cleanly on REST_Y
+      let bounceHeight = 0;
+      if (localT < 0.44) {
+        const u = localT / 0.44;
+        bounceHeight = (1 - u * u) * 1.85;
+      } else if (localT < 0.72) {
+        const u = (localT - 0.44) / 0.28;
+        bounceHeight = Math.sin(u * Math.PI) * 0.68;
+      } else if (localT < 0.90) {
+        const u = (localT - 0.72) / 0.18;
+        bounceHeight = Math.sin(u * Math.PI) * 0.22;
+      } else if (localT < 1.0) {
+        const u = (localT - 0.90) / 0.10;
+        bounceHeight = Math.sin(u * Math.PI) * 0.05;
+      }
+
+      const y = REST_Y + bounceHeight;
+      state.mesh.position.set(x, y, z);
+
+      // Exponentially decaying tumble torque converging directly onto exact rolled targetQuat
+      const remainingSpin = Math.pow(1 - localT, 2.35) * state.spinTurns * Math.PI * 2;
+      this.tempSpinQuat.setFromAxisAngle(state.spinAxis, remainingSpin);
+      this.tempQuat.copy(this.tempSpinQuat).multiply(state.targetQuat);
+      state.mesh.quaternion.copy(this.tempQuat);
+
+      // Dynamic contact shadow tracks horizontal position and shrinks/softens when die lifts
+      const shadowScale = clamp(1 - bounceHeight * 0.22, 0.48, 1.04);
+      state.shadowMesh.position.set(x, FELT_Y + 0.006, z);
+      state.shadowMesh.scale.setScalar(shadowScale);
+      const shadowMat = state.shadowMesh.material;
+      if (shadowMat instanceof THREE.MeshBasicMaterial) {
+        shadowMat.opacity = clamp(0.72 - bounceHeight * 0.24, 0.18, 0.72);
+      }
+    }
+
+    if (rawT >= 1) {
+      this.rolling = false;
+      for (const state of this.diceStates) {
+        state.mesh.position.copy(state.endPos);
+        state.mesh.quaternion.copy(state.targetQuat);
+        state.shadowMesh.position.set(state.endPos.x, FELT_Y + 0.006, state.endPos.z);
+        state.shadowMesh.scale.setScalar(1);
+        const shadowMat = state.shadowMesh.material;
+        if (shadowMat instanceof THREE.MeshBasicMaterial) {
+          shadowMat.opacity = 0.72;
+        }
+      }
+    }
+  }
+
+  public render(renderer: THREE.WebGLRenderer, cssWidth: number, cssHeight: number): void {
+    if (this.visibilityBlend <= 0.01 || cssWidth < 160 || cssHeight < 160) {
+      return;
+    }
+
+    const insetSize = Math.round(clamp(Math.min(cssWidth, cssHeight) * 0.22, 118, 178));
+    const marginRight = cssWidth < 640 ? 12 : 22;
+    const marginBottom = cssWidth < 640 ? 96 : 112;
+    const vx = Math.max(0, cssWidth - insetSize - marginRight);
+    const vy = Math.max(0, marginBottom);
+
+    const prevAutoClear = renderer.autoClear;
+    const prevScissorTest = renderer.getScissorTest();
+    renderer.getViewport(this.savedViewport);
+    renderer.getScissor(this.savedScissor);
+
+    renderer.autoClear = false;
+    renderer.setScissorTest(true);
+    renderer.setViewport(vx, vy, insetSize, insetSize);
+    renderer.setScissor(vx, vy, insetSize, insetSize);
+    renderer.clearDepth();
+    renderer.render(this.trayScene, this.trayCamera);
+
+    renderer.setViewport(this.savedViewport);
+    renderer.setScissor(this.savedScissor);
+    renderer.setScissorTest(prevScissorTest);
+    renderer.autoClear = prevAutoClear;
+  }
+
+  public dispose(): void {
+    for (const geo of this.geometries) {
+      geo.dispose();
+    }
+    for (const mat of this.materials) {
+      mat.dispose();
+    }
+    for (const tex of this.textures) {
+      tex.dispose();
+    }
+    this.geometries.length = 0;
+    this.materials.length = 0;
+    this.textures.length = 0;
+    this.trayScene.clear();
+  }
+}
