@@ -16,7 +16,8 @@ export interface SettingsState {
   showHotkeys: boolean;
 }
 
-const STORAGE_KEY = "hexagonia.settings.v2";
+const STORAGE_KEY = "hexagonia.settings.v3";
+const LEGACY_STORAGE_KEY = "hexagonia.settings.v2";
 
 function detectDefaultLocale(): Locale {
   if (typeof navigator === "undefined") {
@@ -26,27 +27,24 @@ function detectDefaultLocale(): Locale {
   return lang.startsWith("en") ? "en" : "de";
 }
 
-function detectDefaultQuality(): QualityTier {
+export function detectDefaultQuality(): QualityTier {
   if (typeof window === "undefined") {
     return "high";
   }
-  if (typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    return "low";
-  }
   const nav = navigator as Navigator & { deviceMemory?: number };
-  const cores = nav.hardwareConcurrency ?? 4;
-  const memoryGb = nav.deviceMemory ?? 8;
+  const cores = nav.hardwareConcurrency ?? 6;
+  const memoryGb = nav.deviceMemory ?? 6;
   const isCoarsePointer =
     typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
   const isMobile = window.innerWidth < 860 || isCoarsePointer;
 
-  if (memoryGb <= 4 || cores <= 4) {
+  if (memoryGb <= 2 || cores <= 2) {
     return isMobile ? "low" : "medium";
   }
   if (isMobile) {
-    return cores >= 8 && memoryGb >= 6 ? "medium" : "low";
+    return cores >= 6 && memoryGb >= 4 ? "high" : "medium";
   }
-  return cores >= 8 ? "high" : "medium";
+  return cores >= 4 ? "high" : "medium";
 }
 
 function clamp01(value: unknown, fallback: number): number {
@@ -56,7 +54,7 @@ function clamp01(value: unknown, fallback: number): number {
   return Math.max(0, Math.min(1, value));
 }
 
-function loadInitialSettings(): SettingsState {
+export function loadInitialSettings(): SettingsState {
   const defaults: SettingsState = {
     locale: detectDefaultLocale(),
     masterVolume: 0.78,
@@ -74,11 +72,13 @@ function loadInitialSettings(): SettingsState {
   }
 
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const rawV3 = window.localStorage.getItem(STORAGE_KEY);
+    const raw = rawV3 ?? window.localStorage.getItem(LEGACY_STORAGE_KEY);
     if (!raw) {
       return defaults;
     }
     const parsed = JSON.parse(raw) as Partial<SettingsState>;
+    const preserveQuality = rawV3 !== null;
     return {
       locale: parsed.locale === "en" || parsed.locale === "de" ? parsed.locale : defaults.locale,
       masterVolume: clamp01(parsed.masterVolume, defaults.masterVolume),
@@ -86,10 +86,11 @@ function loadInitialSettings(): SettingsState {
       sfxVolume: clamp01(parsed.sfxVolume, defaults.sfxVolume),
       muted: typeof parsed.muted === "boolean" ? parsed.muted : defaults.muted,
       qualityTier:
-        parsed.qualityTier === "low" ||
-        parsed.qualityTier === "medium" ||
-        parsed.qualityTier === "high" ||
-        parsed.qualityTier === "ultra"
+        preserveQuality &&
+        (parsed.qualityTier === "low" ||
+          parsed.qualityTier === "medium" ||
+          parsed.qualityTier === "high" ||
+          parsed.qualityTier === "ultra")
           ? parsed.qualityTier
           : defaults.qualityTier,
       hapticsEnabled:

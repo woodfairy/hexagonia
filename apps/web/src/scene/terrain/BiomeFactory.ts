@@ -484,6 +484,7 @@ class BiomeFactoryImpl implements BiomeFactoryContract {
   private readonly fogMistMat: THREE.MeshBasicMaterial;
   private readonly fogBrassMat: THREE.MeshStandardMaterial;
   private readonly fogMedallionFaceMat: THREE.MeshStandardMaterial;
+  private readonly uWindTime: THREE.IUniform<number> = { value: 0 };
 
   constructor() {
     this.batchPool = createBatchMaterialPool();
@@ -516,19 +517,19 @@ class BiomeFactoryImpl implements BiomeFactoryContract {
     this.slotFillGeo = this.trackGeo(createHexHitGeometry(HEX_RADIUS * 0.85));
 
     // Shared unit primitives
-    this.coneGeo = this.trackGeo(new THREE.ConeGeometry(1, 1, 6));
-    this.cylGeo = this.trackGeo(new THREE.CylinderGeometry(1, 1, 1, 6));
+    this.coneGeo = this.trackGeo(new THREE.ConeGeometry(1, 1, 7));
+    this.cylGeo = this.trackGeo(new THREE.CylinderGeometry(1, 1, 1, 8));
     this.boxGeo = this.trackGeo(new THREE.BoxGeometry(1, 1, 1));
-    this.sphereGeo = this.trackGeo(new THREE.SphereGeometry(1, 7, 5));
+    this.sphereGeo = this.trackGeo(new THREE.SphereGeometry(1, 10, 8));
     this.rockGeo = this.trackGeo(new THREE.DodecahedronGeometry(1, 0));
     this.peakGeo = this.trackGeo(new THREE.ConeGeometry(1, 1, 6));
     this.snowCapGeo = this.trackGeo(new THREE.ConeGeometry(0.45, 0.36, 6));
-    this.fogMistGeo = this.trackGeo(new THREE.CircleGeometry(HEX_RADIUS * 1.05, 16));
+    this.fogMistGeo = this.trackGeo(new THREE.CircleGeometry(HEX_RADIUS * 1.05, 24));
     this.fogMistGeo.rotateX(-Math.PI / 2);
-    this.fogMedallionGeo = this.trackGeo(new THREE.CylinderGeometry(0.42, 0.42, 0.07, 20));
-    this.fogMedallionFaceGeo = this.trackGeo(new THREE.CircleGeometry(0.405, 20));
+    this.fogMedallionGeo = this.trackGeo(new THREE.CylinderGeometry(0.42, 0.42, 0.07, 28));
+    this.fogMedallionFaceGeo = this.trackGeo(new THREE.CircleGeometry(0.405, 28));
     this.fogMedallionFaceGeo.rotateX(-Math.PI / 2);
-    this.fogRimGeo = this.trackGeo(new THREE.TorusGeometry(0.43, 0.032, 8, 20));
+    this.fogRimGeo = this.trackGeo(new THREE.TorusGeometry(0.43, 0.032, 10, 28));
     this.fogRimGeo.rotateX(Math.PI / 2);
 
     // Biome surface & beach materials
@@ -594,10 +595,18 @@ class BiomeFactoryImpl implements BiomeFactoryContract {
 
     // Forest (Sanzo Wada botanical greens & umber wood)
     this.barkMat = this.trackMat(new THREE.MeshStandardMaterial({ color: WADA.vandykeBrown.num, roughness: 0.9 }));
-    this.pineDarkMat = this.trackMat(new THREE.MeshStandardMaterial({ color: WADA.deepSlateOlive.num, roughness: 0.85, flatShading: true }));
-    this.pineMidMat = this.trackMat(new THREE.MeshStandardMaterial({ color: WADA.diamineGreen.num, roughness: 0.84, flatShading: true }));
-    this.pineSunMat = this.trackMat(new THREE.MeshStandardMaterial({ color: WADA.cossackGreen.num, roughness: 0.82, flatShading: true }));
-    this.oakLightMat = this.trackMat(new THREE.MeshStandardMaterial({ color: WADA.oliveGreen.num, roughness: 0.84, flatShading: true }));
+    this.pineDarkMat = this.attachFoliageWind(
+      this.trackMat(new THREE.MeshStandardMaterial({ color: WADA.deepSlateOlive.num, roughness: 0.85, flatShading: true }))
+    );
+    this.pineMidMat = this.attachFoliageWind(
+      this.trackMat(new THREE.MeshStandardMaterial({ color: WADA.diamineGreen.num, roughness: 0.84, flatShading: true }))
+    );
+    this.pineSunMat = this.attachFoliageWind(
+      this.trackMat(new THREE.MeshStandardMaterial({ color: WADA.cossackGreen.num, roughness: 0.82, flatShading: true }))
+    );
+    this.oakLightMat = this.attachFoliageWind(
+      this.trackMat(new THREE.MeshStandardMaterial({ color: WADA.oliveGreen.num, roughness: 0.84, flatShading: true }))
+    );
     this.cabinRoofMat = this.trackMat(new THREE.MeshStandardMaterial({ color: WADA.haysRusset.num, roughness: 0.8 }));
     this.timberLightMat = this.trackMat(new THREE.MeshStandardMaterial({ color: WADA.paleRawUmber.num, roughness: 0.82 }));
     this.windowGlowMat = this.trackMat(
@@ -668,7 +677,9 @@ class BiomeFactoryImpl implements BiomeFactoryContract {
         metalness: 0.18
       })
     );
-    this.palmFrondMat = this.trackMat(new THREE.MeshStandardMaterial({ color: WADA.cossackGreen.num, roughness: 0.78 }));
+    this.palmFrondMat = this.attachFoliageWind(
+      this.trackMat(new THREE.MeshStandardMaterial({ color: WADA.cossackGreen.num, roughness: 0.78 }))
+    );
 
     // Gold river (Sepia / Orange Citrine canyon, Cerulian river, Orange Yellow gold)
     this.canyonRockMat = this.trackMat(new THREE.MeshStandardMaterial({ color: WADA.orangeCitrine.num, roughness: 0.84, flatShading: true }));
@@ -750,6 +761,28 @@ class BiomeFactoryImpl implements BiomeFactoryContract {
     return mat;
   }
 
+  private attachFoliageWind(mat: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+    const uWindTime = this.uWindTime;
+    mat.customProgramCacheKey = () => (mat.flatShading ? "foliage-wind-flat" : "foliage-wind-smooth");
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uWindTime = uWindTime;
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          "#include <common>",
+          "#include <common>\nuniform float uWindTime;"
+        )
+        .replace(
+          "#include <begin_vertex>",
+          `#include <begin_vertex>
+          vec4 wWindPos = modelMatrix * vec4(transformed, 1.0);
+          float swayMask = clamp((wWindPos.y - 0.27) * 1.45, 0.0, 0.55);
+          transformed.x += sin(uWindTime * 1.55 + wWindPos.x * 1.4 + wWindPos.z * 0.9) * swayMask * 0.026;
+          transformed.z += cos(uWindTime * 1.2 + wWindPos.x * 1.1 - wWindPos.z * 1.3) * swayMask * 0.018;`
+        );
+    };
+    return mat;
+  }
+
   private attachHitPlane(group: THREE.Group, tileId: string, y: number): void {
     const hitMesh = new THREE.Mesh(this.hitHexGeo, this.hitMat);
     hitMesh.position.y = y;
@@ -804,11 +837,7 @@ class BiomeFactoryImpl implements BiomeFactoryContract {
     beachMesh.receiveShadow = true;
     group.add(beachMesh);
 
-    const topGeo = createSculptedHexTopGeometry(
-      effectiveTerrain,
-      seed,
-      quality.shaderDetailLevel === 0
-    );
+    const topGeo = createSculptedHexTopGeometry(effectiveTerrain, seed, false);
     const topMesh = new THREE.Mesh(topGeo, this.topMaterials[effectiveTerrain]);
     topMesh.receiveShadow = true;
     topMesh.castShadow = false;
@@ -897,6 +926,8 @@ class BiomeFactoryImpl implements BiomeFactoryContract {
       { r: 0.36, a: 3.9, y: 0.13, sx: 0.36, sy: 0.22, sz: 0.36, under: false }
     ];
 
+    const cloudBank = new THREE.Group();
+    cloudBank.userData.dynamic = true;
     const cloudOffsetAngle = rng() * Math.PI * 2;
     for (const spec of puffSpecs) {
       const puff = new THREE.Mesh(
@@ -909,8 +940,10 @@ class BiomeFactoryImpl implements BiomeFactoryContract {
       const by = FOG_CLOUD_Y + spec.y;
       puff.position.set(bx, by, bz);
       puff.scale.set(spec.sx, spec.sy, spec.sz);
-      group.add(puff);
+      cloudBank.add(puff);
     }
+    bakeStaticSubtree(cloudBank, this.batchPool, { freezeMatrices: true });
+    group.add(cloudBank);
 
     // Floating burnished-brass '?' compass medallion above the clouds
     const medallion = new THREE.Group();
@@ -942,6 +975,9 @@ class BiomeFactoryImpl implements BiomeFactoryContract {
     const phaseOffset = rng() * Math.PI * 2;
     const updater: AnimatedTileUpdater = {
       update(elapsedSec: number): void {
+        cloudBank.position.x = Math.sin(elapsedSec * 0.62 + phaseOffset) * 0.042;
+        cloudBank.position.y = Math.cos(elapsedSec * 0.85 + phaseOffset) * 0.026;
+        cloudBank.position.z = Math.cos(elapsedSec * 0.54 + phaseOffset) * 0.042;
         medallion.position.y = medBaseY + Math.sin(elapsedSec * 1.45 + phaseOffset) * 0.065;
         medallion.rotation.y = Math.sin(elapsedSec * 0.55 + phaseOffset) * 0.22;
       }
@@ -1020,6 +1056,7 @@ class BiomeFactoryImpl implements BiomeFactoryContract {
           log.rotation.x = Math.PI / 2;
           log.scale.set(0.028, 0.24, 0.028);
           log.position.set(lx, ly, 0);
+          log.castShadow = true;
           pile.add(log);
         }
         group.add(pile);
@@ -1190,6 +1227,7 @@ class BiomeFactoryImpl implements BiomeFactoryContract {
           const brick = new THREE.Mesh(this.boxGeo, col % 2 === 0 ? this.brickStackMat : this.clayBrightMat);
           brick.scale.set(0.068, 0.042, 0.13);
           brick.position.set((col - 1) * 0.074 + row * 0.02, 0.024 + row * 0.045, 0);
+          brick.castShadow = true;
           stack.add(brick);
         }
       }
@@ -1271,6 +1309,7 @@ class BiomeFactoryImpl implements BiomeFactoryContract {
       const woolFore = new THREE.Mesh(this.sphereGeo, this.woolCreamMat);
       woolFore.scale.set(0.074, 0.066, 0.074);
       woolFore.position.set(0, 0.095, 0.055);
+      woolFore.castShadow = true;
       sheep.add(woolFore);
 
       const woolRear = new THREE.Mesh(this.sphereGeo, this.woolCreamMat);
@@ -1717,6 +1756,7 @@ class BiomeFactoryImpl implements BiomeFactoryContract {
       nugget.scale.setScalar(baseScale);
       nugget.position.set(nx, LAND_SURFACE_Y + 0.035, nz);
       nugget.rotation.set(rng() * Math.PI, rng() * Math.PI, 0);
+      nugget.castShadow = true;
       riverGroup.add(nugget);
     }
 
@@ -1756,6 +1796,14 @@ class BiomeFactoryImpl implements BiomeFactoryContract {
         group.add(vein);
       }
     }
+  }
+
+  public updateAnimations(elapsedSec: number): void {
+    this.uWindTime.value = elapsedSec;
+    this.kilnEmberMat.emissiveIntensity =
+      elapsedSec === 0 ? 1.25 : 1.05 + 0.45 * Math.sin(elapsedSec * 3.8);
+    this.goldNuggetMat.emissiveIntensity =
+      elapsedSec === 0 ? 0.28 : 0.24 + 0.14 * Math.sin(elapsedSec * 3.1);
   }
 
   public dispose(): void {

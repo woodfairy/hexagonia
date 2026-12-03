@@ -2,48 +2,20 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 export interface BatchMaterialPool {
-  readonly matteMat: THREE.MeshStandardMaterial;
-  readonly metalMat: THREE.MeshStandardMaterial;
-  readonly fastMatteMat: THREE.MeshLambertMaterial;
-  readonly fastMetalMat: THREE.MeshLambertMaterial;
+  readonly fastLambertMat: THREE.MeshLambertMaterial;
   dispose(): void;
 }
 
 export function createBatchMaterialPool(): BatchMaterialPool {
-  const matteMat = new THREE.MeshStandardMaterial({
-    vertexColors: true,
-    roughness: 0.78,
-    metalness: 0.05
-  });
-  matteMat.userData.shared = true;
-
-  const metalMat = new THREE.MeshStandardMaterial({
-    vertexColors: true,
-    roughness: 0.28,
-    metalness: 0.8
-  });
-  metalMat.userData.shared = true;
-
-  const fastMatteMat = new THREE.MeshLambertMaterial({
+  const fastLambertMat = new THREE.MeshLambertMaterial({
     vertexColors: true
   });
-  fastMatteMat.userData.shared = true;
-
-  const fastMetalMat = new THREE.MeshLambertMaterial({
-    vertexColors: true
-  });
-  fastMetalMat.userData.shared = true;
+  fastLambertMat.userData.shared = true;
 
   return {
-    matteMat,
-    metalMat,
-    fastMatteMat,
-    fastMetalMat,
+    fastLambertMat,
     dispose(): void {
-      matteMat.dispose();
-      metalMat.dispose();
-      fastMatteMat.dispose();
-      fastMetalMat.dispose();
+      fastLambertMat.dispose();
     }
   };
 }
@@ -110,52 +82,49 @@ function ensureSequentialIndex(geo: THREE.BufferGeometry): void {
   geo.setIndex(new THREE.BufferAttribute(indices, 1));
 }
 
-function canBakeIntoVertexColors(
-  mat: THREE.Material,
-  pool: BatchMaterialPool
-): "matte" | "metal" | null {
-  if (mat === pool.matteMat || mat === pool.fastMatteMat) {
-    return "matte";
-  }
-  if (mat === pool.metalMat || mat === pool.fastMetalMat) {
-    return "metal";
-  }
+function materialUsesTexture(mat: THREE.Material): boolean {
+  const m = mat as unknown as Record<string, unknown>;
+  return Boolean(
+    m.map ||
+      m.alphaMap ||
+      m.normalMap ||
+      m.bumpMap ||
+      m.roughnessMap ||
+      m.metalnessMap ||
+      m.emissiveMap ||
+      m.aoMap
+  );
+}
+
+function canUseSoftwareLambertFallback(mat: THREE.Material): mat is THREE.MeshStandardMaterial {
   if (!(mat instanceof THREE.MeshStandardMaterial)) {
-    return null;
+    return false;
   }
   if (
-    mat.map !== null ||
-    mat.alphaMap !== null ||
-    mat.normalMap !== null ||
-    mat.bumpMap !== null ||
+    materialUsesTexture(mat) ||
     mat.transparent ||
     mat.opacity < 0.999 ||
     mat.side !== THREE.FrontSide
   ) {
-    return null;
+    return false;
   }
   const hasEmissive =
     mat.emissiveIntensity > 0.001 &&
     (mat.emissive.r > 0.001 || mat.emissive.g > 0.001 || mat.emissive.b > 0.001);
-  if (hasEmissive) {
-    return null;
-  }
-  return mat.metalness >= 0.35 ? "metal" : "matte";
+  return !hasEmissive;
 }
 
-function prepareVertexColoredGeometry(
+function prepareSoftwareLambertGeometry(
   srcGeo: THREE.BufferGeometry,
   relMatrix: THREE.Matrix4,
-  mat: THREE.MeshStandardMaterial | THREE.MeshLambertMaterial
+  mat: THREE.MeshStandardMaterial
 ): THREE.BufferGeometry | null {
   let geo = srcGeo.clone();
   geo.userData = {};
   geo.clearGroups();
 
   const detNegative = relMatrix.determinant() < 0;
-  const flatShaded = mat instanceof THREE.MeshStandardMaterial && mat.flatShading;
-
-  if (flatShaded) {
+  if (mat.flatShading) {
     if (geo.getIndex() !== null) {
       const nonIdx = geo.toNonIndexed();
       nonIdx.userData = {};
@@ -221,36 +190,19 @@ function prepareExactMaterialGeometry(
   relMatrix: THREE.Matrix4,
   mat: THREE.Material
 ): THREE.BufferGeometry | null {
-  let geo = srcGeo.clone();
+  const geo = srcGeo.clone();
   geo.userData = {};
   geo.clearGroups();
 
   const detNegative = relMatrix.determinant() < 0;
-  const flatShaded = mat instanceof THREE.MeshStandardMaterial && mat.flatShading;
-
-  if (flatShaded) {
-    if (geo.getIndex() !== null) {
-      const nonIdx = geo.toNonIndexed();
-      nonIdx.userData = {};
-      geo.dispose();
-      geo = nonIdx;
-    }
-    geo.applyMatrix4(relMatrix);
-    if (detNegative) {
-      flipTriangleWinding(geo);
-    }
-    geo.computeVertexNormals();
-    ensureSequentialIndex(geo);
-  } else {
-    if (detNegative) {
-      flipTriangleWinding(geo);
-    }
-    geo.applyMatrix4(relMatrix);
-    if (!geo.getAttribute("normal")) {
-      geo.computeVertexNormals();
-    }
-    ensureSequentialIndex(geo);
+  if (detNegative) {
+    flipTriangleWinding(geo);
   }
+  geo.applyMatrix4(relMatrix);
+  if (!geo.getAttribute("normal")) {
+    geo.computeVertexNormals();
+  }
+  ensureSequentialIndex(geo);
 
   const pos = geo.getAttribute("position");
   if (!pos || pos.count === 0) {
@@ -258,9 +210,7 @@ function prepareExactMaterialGeometry(
     return null;
   }
 
-  const needsUv = Boolean(
-    ("map" in mat && mat.map) || ("alphaMap" in mat && mat.alphaMap)
-  );
+  const needsUv = materialUsesTexture(mat);
   const needsColor = Boolean(mat.vertexColors);
 
   if (needsUv && !geo.getAttribute("uv")) {
@@ -287,10 +237,20 @@ function prepareExactMaterialGeometry(
 }
 
 interface ExactMatBucket {
+  material: THREE.Material;
   geos: THREE.BufferGeometry[];
   castShadow: boolean;
   receiveShadow: boolean;
   renderOrder: number;
+}
+
+function getExactBucketKey(
+  mat: THREE.Material,
+  castShadow: boolean,
+  receiveShadow: boolean,
+  renderOrder: number
+): string {
+  return `${mat.uuid}|${castShadow ? 1 : 0}|${receiveShadow ? 1 : 0}|${renderOrder}`;
 }
 
 export interface BakeSubtreeOptions {
@@ -301,29 +261,21 @@ export interface BakeSubtreeOptions {
 }
 
 /**
- * Merges all static single-material Meshes inside `root` into minimal draw calls:
- * - Opaque untextured non-emissive MeshStandardMaterials collapse into 1 matte + 1 metallic vertex-colored mesh
- * - Emissive, textured, double-sided, or transparent meshes collapse into 1 mesh per unique Material
+ * Losslessly merges static single-material Meshes inside `root` that share the exact same
+ * `(Material, castShadow, receiveShadow, renderOrder)` tuple — preserving 100% of original
+ * Sanzo Wada PBR roughness, metalness, flatShading, emissive, textures, and shadow flags.
  * Preserves any child subtree marked with `userData.dynamic === true`, `passiveTileHit`, or `pickTarget`.
  */
 export function bakeStaticSubtree(
   root: THREE.Group,
-  pool: BatchMaterialPool,
+  _pool: BatchMaterialPool,
   options: BakeSubtreeOptions = {}
 ): THREE.Group {
   root.updateMatrixWorld(true);
   const invRoot = root.matrixWorld.clone().invert();
   const relMatrix = new THREE.Matrix4();
 
-  const matteGeos: THREE.BufferGeometry[] = [];
-  let matteCast = false;
-  let matteReceive = false;
-
-  const metalGeos: THREE.BufferGeometry[] = [];
-  let metalCast = false;
-  let metalReceive = false;
-
-  const exactBuckets = new Map<THREE.Material, ExactMatBucket>();
+  const exactBuckets = new Map<string, ExactMatBucket>();
   const removableMeshes: THREE.Mesh[] = [];
 
   const visit = (node: THREE.Object3D): void => {
@@ -334,40 +286,22 @@ export function bakeStaticSubtree(
     if (node instanceof THREE.Mesh && !Array.isArray(node.material) && node.material) {
       const mat = node.material;
       relMatrix.multiplyMatrices(invRoot, node.matrixWorld);
-
-      const vcKind = canBakeIntoVertexColors(mat, pool);
-      if (vcKind !== null && mat instanceof THREE.MeshStandardMaterial) {
-        const prepared = prepareVertexColoredGeometry(node.geometry, relMatrix, mat);
-        if (prepared) {
-          if (vcKind === "matte") {
-            matteGeos.push(prepared);
-            matteCast = matteCast || node.castShadow;
-            matteReceive = matteReceive || node.receiveShadow;
-          } else {
-            metalGeos.push(prepared);
-            metalCast = metalCast || node.castShadow;
-            metalReceive = metalReceive || node.receiveShadow;
-          }
-          removableMeshes.push(node);
+      const prepared = prepareExactMaterialGeometry(node.geometry, relMatrix, mat);
+      if (prepared) {
+        const key = getExactBucketKey(mat, node.castShadow, node.receiveShadow, node.renderOrder);
+        let bucket = exactBuckets.get(key);
+        if (!bucket) {
+          bucket = {
+            material: mat,
+            geos: [],
+            castShadow: node.castShadow,
+            receiveShadow: node.receiveShadow,
+            renderOrder: node.renderOrder
+          };
+          exactBuckets.set(key, bucket);
         }
-      } else {
-        const prepared = prepareExactMaterialGeometry(node.geometry, relMatrix, mat);
-        if (prepared) {
-          let bucket = exactBuckets.get(mat);
-          if (!bucket) {
-            bucket = {
-              geos: [],
-              castShadow: false,
-              receiveShadow: false,
-              renderOrder: node.renderOrder
-            };
-            exactBuckets.set(mat, bucket);
-          }
-          bucket.geos.push(prepared);
-          bucket.castShadow = bucket.castShadow || node.castShadow;
-          bucket.receiveShadow = bucket.receiveShadow || node.receiveShadow;
-          removableMeshes.push(node);
-        }
+        bucket.geos.push(prepared);
+        removableMeshes.push(node);
       }
     }
 
@@ -413,15 +347,10 @@ export function bakeStaticSubtree(
   };
   pruneEmptyGroups(root);
 
-  const attachMerged = (
-    geos: THREE.BufferGeometry[],
-    mat: THREE.Material,
-    castShadow: boolean,
-    receiveShadow: boolean,
-    renderOrder = 0
-  ): void => {
+  for (const bucket of exactBuckets.values()) {
+    const geos = bucket.geos;
     if (geos.length === 0) {
-      return;
+      continue;
     }
     const merged = geos.length === 1 ? geos[0]! : mergeGeometries(geos, false);
     if (geos.length > 1) {
@@ -430,7 +359,7 @@ export function bakeStaticSubtree(
       }
     }
     if (!merged) {
-      return;
+      continue;
     }
     merged.computeBoundingSphere();
     if (options.markGeometryShared) {
@@ -440,10 +369,10 @@ export function bakeStaticSubtree(
       options.trackedGeometries.push(merged);
     }
 
-    const mesh = new THREE.Mesh(merged, mat);
-    mesh.castShadow = castShadow;
-    mesh.receiveShadow = receiveShadow;
-    mesh.renderOrder = renderOrder;
+    const mesh = new THREE.Mesh(merged, bucket.material);
+    mesh.castShadow = bucket.castShadow;
+    mesh.receiveShadow = bucket.receiveShadow;
+    mesh.renderOrder = bucket.renderOrder;
     if (options.tagBatchableStatic) {
       mesh.userData.batchableStatic = true;
     }
@@ -452,18 +381,6 @@ export function bakeStaticSubtree(
       mesh.updateMatrix();
     }
     root.add(mesh);
-  };
-
-  attachMerged(matteGeos, pool.matteMat, matteCast, matteReceive);
-  attachMerged(metalGeos, pool.metalMat, metalCast, metalReceive);
-  for (const [mat, bucket] of exactBuckets.entries()) {
-    attachMerged(
-      bucket.geos,
-      mat,
-      bucket.castShadow,
-      bucket.receiveShadow,
-      bucket.renderOrder
-    );
   }
 
   return root;
@@ -498,29 +415,24 @@ export function cloneBakedTemplate(template: THREE.Group): THREE.Group {
 }
 
 /**
- * Builds a non-destructive board-level merged Group from static `batchableStatic` (or static child)
- * meshes across multiple positioned entity Groups (e.g. all tiles on the board, or all ports).
- * Returns the merged Group plus the list of owned BufferGeometries for clean disposal on rebuild.
+ * Builds a non-destructive board-level merged Group across multiple positioned entity Groups:
+ * - On all hardware GPUs (`useSoftwareFallback = false`), merges strictly by exact
+ *   `(Material, castShadow, receiveShadow, renderOrder)` with zero visual approximation.
+ * - On CPU software rasterizers (`useSoftwareFallback = true`, e.g. SwiftShader/llvmpipe),
+ *   collapses opaque untextured materials into a single vertex-colored `MeshLambertMaterial`.
  */
 export function buildCrossGroupStaticBatch(
   sources: Iterable<THREE.Object3D>,
   pool: BatchMaterialPool,
   onlyTaggedBatchable = false,
-  useFastShading = false
+  useSoftwareFallback = false
 ): { group: THREE.Group; geometries: THREE.BufferGeometry[]; hiddenSourceMeshes: THREE.Mesh[] } {
   const outGroup = new THREE.Group();
   outGroup.matrixAutoUpdate = false;
   outGroup.updateMatrix();
 
-  const matteGeos: THREE.BufferGeometry[] = [];
-  let matteCast = false;
-  let matteReceive = false;
-
-  const metalGeos: THREE.BufferGeometry[] = [];
-  let metalCast = false;
-  let metalReceive = false;
-
-  const exactBuckets = new Map<THREE.Material, ExactMatBucket>();
+  const softwareGeos: THREE.BufferGeometry[] = [];
+  const exactBuckets = new Map<string, ExactMatBucket>();
   const hiddenSourceMeshes: THREE.Mesh[] = [];
 
   for (const srcRoot of sources) {
@@ -540,41 +452,34 @@ export function buildCrossGroupStaticBatch(
         (!onlyTaggedBatchable || node.userData.batchableStatic === true)
       ) {
         const mat = node.material;
-        const vcKind = canBakeIntoVertexColors(mat, pool);
-        if (
-          vcKind !== null &&
-          (mat instanceof THREE.MeshStandardMaterial || mat instanceof THREE.MeshLambertMaterial)
-        ) {
-          const prepared = prepareVertexColoredGeometry(node.geometry, node.matrixWorld, mat);
+        if (useSoftwareFallback && canUseSoftwareLambertFallback(mat)) {
+          const prepared = prepareSoftwareLambertGeometry(node.geometry, node.matrixWorld, mat);
           if (prepared) {
-            if (vcKind === "matte") {
-              matteGeos.push(prepared);
-              matteCast = matteCast || node.castShadow;
-              matteReceive = matteReceive || node.receiveShadow;
-            } else {
-              metalGeos.push(prepared);
-              metalCast = metalCast || node.castShadow;
-              metalReceive = metalReceive || node.receiveShadow;
-            }
+            softwareGeos.push(prepared);
             node.visible = false;
             hiddenSourceMeshes.push(node);
           }
         } else {
           const prepared = prepareExactMaterialGeometry(node.geometry, node.matrixWorld, mat);
           if (prepared) {
-            let bucket = exactBuckets.get(mat);
+            const key = getExactBucketKey(
+              mat,
+              node.castShadow,
+              node.receiveShadow,
+              node.renderOrder
+            );
+            let bucket = exactBuckets.get(key);
             if (!bucket) {
               bucket = {
+                material: mat,
                 geos: [],
-                castShadow: false,
-                receiveShadow: false,
+                castShadow: node.castShadow,
+                receiveShadow: node.receiveShadow,
                 renderOrder: node.renderOrder
               };
-              exactBuckets.set(mat, bucket);
+              exactBuckets.set(key, bucket);
             }
             bucket.geos.push(prepared);
-            bucket.castShadow = bucket.castShadow || node.castShadow;
-            bucket.receiveShadow = bucket.receiveShadow || node.receiveShadow;
             node.visible = false;
             hiddenSourceMeshes.push(node);
           }
@@ -620,20 +525,17 @@ export function buildCrossGroupStaticBatch(
     outGroup.add(mesh);
   };
 
-  attach(
-    matteGeos,
-    useFastShading ? pool.fastMatteMat : pool.matteMat,
-    matteCast,
-    matteReceive
-  );
-  attach(
-    metalGeos,
-    useFastShading ? pool.fastMetalMat : pool.metalMat,
-    metalCast,
-    metalReceive
-  );
-  for (const [mat, bucket] of exactBuckets.entries()) {
-    attach(bucket.geos, mat, bucket.castShadow, bucket.receiveShadow, bucket.renderOrder);
+  if (softwareGeos.length > 0) {
+    attach(softwareGeos, pool.fastLambertMat, false, false, 0);
+  }
+  for (const bucket of exactBuckets.values()) {
+    attach(
+      bucket.geos,
+      bucket.material,
+      bucket.castShadow,
+      bucket.receiveShadow,
+      bucket.renderOrder
+    );
   }
 
   return { group: outGroup, geometries, hiddenSourceMeshes };

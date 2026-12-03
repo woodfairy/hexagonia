@@ -419,7 +419,7 @@ export class DiceTray3D {
 
     this.trayScene.add(this.trayRoot);
 
-    this.sharedDieGeo = this.trackGeo(createRoundedAtlasDieGeometry(DIE_SIZE, 0.095, 3));
+    this.sharedDieGeo = this.trackGeo(createRoundedAtlasDieGeometry(DIE_SIZE, 0.095, 4));
     this.sharedShadowGeo = this.trackGeo(
       new THREE.PlaneGeometry(DIE_SIZE * 1.48, DIE_SIZE * 1.48)
     );
@@ -500,7 +500,7 @@ export class DiceTray3D {
 
     // 8 carved walnut tray side rails forming a clean octagonal bowl wall
     const wallGeo = this.trackGeo(new THREE.BoxGeometry(1.52, 0.42, 0.24));
-    const rivetGeo = this.trackGeo(new THREE.SphereGeometry(0.052, 8, 6));
+    const rivetGeo = this.trackGeo(new THREE.SphereGeometry(0.052, 10, 8));
     const wallRadius = 1.78;
     const cornerRadius = 1.92;
 
@@ -528,14 +528,14 @@ export class DiceTray3D {
     }
 
     // Beveled brass inner & outer lip rings
-    const innerBrassGeo = this.trackGeo(new THREE.TorusGeometry(1.69, 0.036, 8, 8));
+    const innerBrassGeo = this.trackGeo(new THREE.TorusGeometry(1.69, 0.036, 10, 8));
     innerBrassGeo.rotateX(Math.PI / 2);
     innerBrassGeo.rotateY(Math.PI / 8);
     const innerBrass = new THREE.Mesh(innerBrassGeo, brassMat);
     innerBrass.position.y = 0.42;
     trayStaticGroup.add(innerBrass);
 
-    const outerBrassGeo = this.trackGeo(new THREE.TorusGeometry(1.97, 0.03, 8, 8));
+    const outerBrassGeo = this.trackGeo(new THREE.TorusGeometry(1.97, 0.03, 10, 8));
     outerBrassGeo.rotateX(Math.PI / 2);
     outerBrassGeo.rotateY(Math.PI / 8);
     const outerBrass = new THREE.Mesh(outerBrassGeo, brassMat);

@@ -34,8 +34,9 @@ describe("geometryBatcher", () => {
 
     // 2. Unmarked source geometry WITH markGeometryShared=true: source userData must remain untouched
     const unmarkedGeo = new THREE.BoxGeometry(1, 1, 1);
+    const templateMat = new THREE.MeshStandardMaterial({ color: 0xccaa66, roughness: 0.65 });
     const templateGroup = new THREE.Group();
-    templateGroup.add(new THREE.Mesh(unmarkedGeo, pool.matteMat));
+    templateGroup.add(new THREE.Mesh(unmarkedGeo, templateMat));
     const tracked: THREE.BufferGeometry[] = [];
 
     bakeStaticSubtree(templateGroup, pool, {
@@ -51,6 +52,7 @@ describe("geometryBatcher", () => {
     const cloned = cloneBakedTemplate(templateGroup);
     expect(cloned.children.length).toBe(1);
     expect((cloned.children[0] as THREE.Mesh).geometry).toBe(tracked[0]);
+    expect((cloned.children[0] as THREE.Mesh).material).toBe(templateMat);
 
     bakedSingle.geometry.dispose();
     for (const g of tracked) {
@@ -58,25 +60,54 @@ describe("geometryBatcher", () => {
     }
     sharedBoxGeo.dispose();
     exactEmissiveMat.dispose();
+    templateMat.dispose();
     pool.dispose();
   });
 
-  it("preserves dynamic, passiveTileHit, pickTarget, and pirateCoveCollider subtrees while merging static meshes", () => {
+  it("preserves exact PBR materials, separates castShadow/receiveShadow flags, and skips dynamic/collider subtrees", () => {
     const pool = createBatchMaterialPool();
     const boxGeo = new THREE.BoxGeometry(1, 1, 1);
     boxGeo.userData.shared = true;
-    const matteA = new THREE.MeshStandardMaterial({ color: 0x33aa55, roughness: 0.8 });
-    const matteB = new THREE.MeshStandardMaterial({ color: 0xcc6633, roughness: 0.85 });
-    const brass = new THREE.MeshStandardMaterial({ color: 0xddaa33, metalness: 0.8, roughness: 0.3 });
+
+    const oasisWaterMat = new THREE.MeshStandardMaterial({
+      color: 0x2299aa,
+      roughness: 0.14,
+      metalness: 0.18
+    });
+    const duneSandMat = new THREE.MeshStandardMaterial({
+      color: 0xddcc99,
+      roughness: 0.9,
+      metalness: 0.02
+    });
 
     const root = new THREE.Group();
-    root.add(new THREE.Mesh(boxGeo, matteA));
-    root.add(new THREE.Mesh(boxGeo, matteB));
-    root.add(new THREE.Mesh(boxGeo, brass));
+
+    // Two sand dunes that cast and receive shadows -> must merge into 1 duneSandMat mesh with castShadow=true
+    const duneA = new THREE.Mesh(boxGeo, duneSandMat);
+    duneA.position.x = -1;
+    duneA.castShadow = true;
+    duneA.receiveShadow = true;
+    const duneB = new THREE.Mesh(boxGeo, duneSandMat);
+    duneB.position.x = 1;
+    duneB.castShadow = true;
+    duneB.receiveShadow = true;
+    root.add(duneA, duneB);
+
+    // Terrain ground using duneSandMat with castShadow=false -> must NEVER gain castShadow=true
+    const ground = new THREE.Mesh(boxGeo, duneSandMat);
+    ground.castShadow = false;
+    ground.receiveShadow = true;
+    root.add(ground);
+
+    // Glossy oasis water -> must retain exact oasisWaterMat (roughness 0.14)
+    const oasis = new THREE.Mesh(boxGeo, oasisWaterMat);
+    oasis.castShadow = false;
+    oasis.receiveShadow = true;
+    root.add(oasis);
 
     const dynamicRotor = new THREE.Group();
     dynamicRotor.userData.dynamic = true;
-    dynamicRotor.add(new THREE.Mesh(boxGeo, matteA));
+    dynamicRotor.add(new THREE.Mesh(boxGeo, duneSandMat));
     root.add(dynamicRotor);
 
     const hitPlane = new THREE.Mesh(boxGeo, new THREE.MeshBasicMaterial({ visible: false }));
@@ -86,7 +117,6 @@ describe("geometryBatcher", () => {
 
     bakeStaticSubtree(root, pool, { freezeMatrices: true, tagBatchableStatic: true });
 
-    // Should contain: dynamicRotor, hitPlane, 1 merged matte mesh, 1 merged metal mesh
     expect(root.children).toContain(dynamicRotor);
     expect(root.children).toContain(hitPlane);
     expect(dynamicRotor.children.length).toBe(1);
@@ -94,17 +124,31 @@ describe("geometryBatcher", () => {
     const batchableMeshes = root.children.filter(
       (c): c is THREE.Mesh => c instanceof THREE.Mesh && c.userData.batchableStatic === true
     );
-    expect(batchableMeshes.length).toBe(2);
-    expect(batchableMeshes.some((m) => m.material === pool.matteMat)).toBe(true);
-    expect(batchableMeshes.some((m) => m.material === pool.metalMat)).toBe(true);
+    // 3 exact buckets: (duneSandMat, cast=true, receive=true), (duneSandMat, cast=false, receive=true), (oasisWaterMat, cast=false, receive=true)
+    expect(batchableMeshes.length).toBe(3);
+
+    const waterMesh = batchableMeshes.find((m) => m.material === oasisWaterMat);
+    expect(waterMesh).toBeDefined();
+    expect((waterMesh?.material as THREE.MeshStandardMaterial).roughness).toBe(0.14);
+    expect(waterMesh?.castShadow).toBe(false);
+
+    const sandReceiveOnly = batchableMeshes.find(
+      (m) => m.material === duneSandMat && !m.castShadow
+    );
+    const sandCaster = batchableMeshes.find(
+      (m) => m.material === duneSandMat && m.castShadow
+    );
+    expect(sandReceiveOnly).toBeDefined();
+    expect(sandReceiveOnly?.receiveShadow).toBe(true);
+    expect(sandCaster).toBeDefined();
+    expect(sandCaster?.geometry.getAttribute("position").count).toBe(48);
 
     for (const m of batchableMeshes) {
       m.geometry.dispose();
     }
     boxGeo.dispose();
-    matteA.dispose();
-    matteB.dispose();
-    brass.dispose();
+    oasisWaterMat.dispose();
+    duneSandMat.dispose();
     (hitPlane.material as THREE.Material).dispose();
     pool.dispose();
   });
@@ -126,10 +170,10 @@ describe("geometryBatcher", () => {
 
     bakeStaticSubtree(group, pool);
     const merged = group.children[0] as THREE.Mesh;
+    expect(merged.material).toBe(flatMat);
     const pos = merged.geometry.getAttribute("position");
     const norm = merged.geometry.getAttribute("normal");
 
-    // Every vertex normal on a centered cube should point outward (dot(pos, normal) > 0)
     let outwardCount = 0;
     for (let i = 0; i < pos.count; i += 1) {
       const dot =
@@ -148,44 +192,59 @@ describe("geometryBatcher", () => {
     pool.dispose();
   });
 
-  it("batches static meshes across groups, supports fast Lambert shading, and allows clean visibility restoration", () => {
+  it("batches cross-group meshes losslessly on hardware GPUs and supports software Lambert fallback", () => {
     const pool = createBatchMaterialPool();
     const geo = new THREE.BoxGeometry(1, 1, 1);
     geo.userData.shared = true;
-    const mat = new THREE.MeshStandardMaterial({ color: 0x4488cc, roughness: 0.8 });
+    const mat = new THREE.MeshStandardMaterial({ color: 0x4488cc, roughness: 0.32, metalness: 0.12 });
 
     const g1 = new THREE.Group();
     g1.position.set(-3, 0, 0);
     const m1 = new THREE.Mesh(geo, mat);
     m1.userData.batchableStatic = true;
+    m1.castShadow = true;
     g1.add(m1);
 
     const g2 = new THREE.Group();
     g2.position.set(3, 0, 0);
     const m2 = new THREE.Mesh(geo, mat);
     m2.userData.batchableStatic = true;
+    m2.castShadow = true;
     g2.add(m2);
 
     const dynMesh = new THREE.Mesh(geo, mat);
     dynMesh.userData.dynamic = true;
     g2.add(dynMesh);
 
-    const batch = buildCrossGroupStaticBatch([g1, g2], pool, true, true);
+    // 1. Default hardware GPU path: preserves exact `mat` and `castShadow = true`
+    const hwBatch = buildCrossGroupStaticBatch([g1, g2], pool, true, false);
     expect(m1.visible).toBe(false);
     expect(m2.visible).toBe(false);
     expect(dynMesh.visible).toBe(true);
-    expect(batch.hiddenSourceMeshes).toEqual([m1, m2]);
-    expect(batch.group.children.length).toBe(1);
-    expect((batch.group.children[0] as THREE.Mesh).material).toBe(pool.fastMatteMat);
+    expect(hwBatch.group.children.length).toBe(1);
+    const hwMerged = hwBatch.group.children[0] as THREE.Mesh;
+    expect(hwMerged.material).toBe(mat);
+    expect(hwMerged.castShadow).toBe(true);
 
-    // Restore visibility as clearStaticBatch does
-    for (const hidden of batch.hiddenSourceMeshes) {
+    for (const hidden of hwBatch.hiddenSourceMeshes) {
+      hidden.visible = true;
+    }
+    for (const bg of hwBatch.geometries) {
+      bg.dispose();
+    }
+
+    // 2. Software rasterizer fallback path: uses `pool.fastLambertMat`
+    const swBatch = buildCrossGroupStaticBatch([g1, g2], pool, true, true);
+    expect(swBatch.group.children.length).toBe(1);
+    expect((swBatch.group.children[0] as THREE.Mesh).material).toBe(pool.fastLambertMat);
+
+    for (const hidden of swBatch.hiddenSourceMeshes) {
       hidden.visible = true;
     }
     expect(m1.visible).toBe(true);
     expect(m2.visible).toBe(true);
 
-    for (const bg of batch.geometries) {
+    for (const bg of swBatch.geometries) {
       bg.dispose();
     }
     geo.dispose();

@@ -123,6 +123,7 @@ export function GameShell() {
 
       {showcaseMode ? (
         <div
+          className="hex-wood-panel"
           style={{
             position: "fixed",
             top: "calc(12px + var(--safe-top))",
@@ -134,10 +135,7 @@ export function GameShell() {
             gap: 8,
             alignItems: "center",
             padding: "8px 14px",
-            borderRadius: "var(--radius-md)",
-            background: "var(--wood-darkest)",
-            border: "var(--border-brass)",
-            boxShadow: "var(--shadow-panel)"
+            borderRadius: "var(--radius-md)"
           }}
         >
           <span style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "var(--brass-bright)", fontFamily: "var(--font-display)", fontWeight: 700, letterSpacing: "0.04em" }}>

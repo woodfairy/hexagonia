@@ -131,7 +131,7 @@ function createTokenAtlasTexture(): THREE.CanvasTexture {
 function createTokenCapGeometryForAtlasIndex(cellIndex: number): THREE.CircleGeometry {
   const col = cellIndex % ATLAS_COLS;
   const row = Math.floor(cellIndex / ATLAS_COLS);
-  const geo = new THREE.CircleGeometry(0.422, 24);
+  const geo = new THREE.CircleGeometry(0.422, 32);
   geo.rotateX(-Math.PI / 2);
 
   const uvAttr = geo.getAttribute("uv");
@@ -273,14 +273,14 @@ export class TokenAndFrameFactory {
   constructor() {
     this.batchPool = createBatchMaterialPool();
 
-    const discGeo = this.trackSharedGeo(new THREE.CylinderGeometry(0.425, 0.445, 0.084, 24));
-    const rimGeo = this.trackSharedGeo(new THREE.TorusGeometry(0.435, 0.032, 8, 24));
+    const discGeo = this.trackSharedGeo(new THREE.CylinderGeometry(0.425, 0.445, 0.085, 32));
+    const rimGeo = this.trackSharedGeo(new THREE.TorusGeometry(0.435, 0.032, 10, 32));
     rimGeo.rotateX(Math.PI / 2);
 
-    this.pulseRingGeo = this.trackSharedGeo(new THREE.TorusGeometry(0.51, 0.036, 8, 24));
+    this.pulseRingGeo = this.trackSharedGeo(new THREE.TorusGeometry(0.51, 0.036, 10, 32));
     this.pulseRingGeo.rotateX(Math.PI / 2);
 
-    this.defaultCapGeo = this.trackSharedGeo(new THREE.CircleGeometry(0.422, 24));
+    this.defaultCapGeo = this.trackSharedGeo(new THREE.CircleGeometry(0.422, 32));
     this.defaultCapGeo.rotateX(-Math.PI / 2);
 
     this.sideWoodMat = this.trackSharedMat(
@@ -330,13 +330,13 @@ export class TokenAndFrameFactory {
     const bodyGroup = new THREE.Group();
     const discMesh = new THREE.Mesh(discGeo, this.sideWoodMat);
     discMesh.position.y = 0.042;
-    discMesh.castShadow = false;
+    discMesh.castShadow = true;
     discMesh.receiveShadow = true;
     bodyGroup.add(discMesh);
 
     const rimMesh = new THREE.Mesh(rimGeo, this.brassMat);
     rimMesh.position.y = 0.072;
-    rimMesh.castShadow = false;
+    rimMesh.castShadow = true;
     bodyGroup.add(rimMesh);
 
     this.tokenBodyTemplate = bakeStaticSubtree(bodyGroup, this.batchPool, {
@@ -497,19 +497,19 @@ export class TokenAndFrameFactory {
     const radius = Math.min(1.65, Math.max(1.15, origin.radius * 0.11));
 
     // Carved walnut floating medallion base
-    const baseGeo = new THREE.CylinderGeometry(radius * 1.06, radius * 1.14, 0.12, 24);
+    const baseGeo = new THREE.CylinderGeometry(radius * 1.06, radius * 1.14, 0.12, 32);
     const baseMesh = new THREE.Mesh(baseGeo, mats.walnut);
     baseMesh.position.y = 0.04;
     baseMesh.receiveShadow = true;
     group.add(baseMesh);
 
     // Engraved dark nautical dial cylinder + single-material top plate
-    const dialRimGeo = new THREE.CylinderGeometry(radius * 0.94, radius * 0.94, 0.04, 24);
+    const dialRimGeo = new THREE.CylinderGeometry(radius * 0.94, radius * 0.94, 0.04, 32);
     const dialRimMesh = new THREE.Mesh(dialRimGeo, this.brassMat);
     dialRimMesh.position.y = 0.1;
     group.add(dialRimMesh);
 
-    const dialFaceGeo = new THREE.CircleGeometry(radius * 0.935, 24);
+    const dialFaceGeo = new THREE.CircleGeometry(radius * 0.935, 32);
     dialFaceGeo.rotateX(-Math.PI / 2);
     const dialFaceMesh = new THREE.Mesh(dialFaceGeo, mats.dial);
     dialFaceMesh.position.y = 0.121;
@@ -517,7 +517,7 @@ export class TokenAndFrameFactory {
     group.add(dialFaceMesh);
 
     // Burnished brass bezel ring
-    const bezelGeo = new THREE.TorusGeometry(radius * 0.98, radius * 0.055, 10, 28);
+    const bezelGeo = new THREE.TorusGeometry(radius * 0.98, radius * 0.055, 12, 36);
     bezelGeo.rotateX(Math.PI / 2);
     const bezelMesh = new THREE.Mesh(bezelGeo, this.brassMat);
     bezelMesh.position.y = 0.115;
@@ -541,6 +541,7 @@ export class TokenAndFrameFactory {
       );
       needle.rotation.y = yaw;
       needle.scale.y = 0.42;
+      needle.castShadow = true;
       group.add(needle);
     }
 
@@ -558,7 +559,7 @@ export class TokenAndFrameFactory {
     }
 
     // Center brass cap pin
-    const pinGeo = new THREE.SphereGeometry(radius * 0.12, 10, 8);
+    const pinGeo = new THREE.SphereGeometry(radius * 0.12, 14, 10);
     const pinMesh = new THREE.Mesh(pinGeo, this.brassMat);
     pinMesh.position.y = 0.16;
     pinMesh.scale.y = 0.55;

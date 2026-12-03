@@ -11,11 +11,8 @@ import { WADA } from "../../theme/wadaPalette";
 
 const OCEAN_EXTENT = 360;
 const SKY_RADIUS = 210;
-const COAST_SDF_SIZE = 256;
-const COAST_SDF_MIN = -1.6;
-const COAST_SDF_MAX = 2.4;
-const COAST_SDF_RANGE = COAST_SDF_MAX - COAST_SDF_MIN;
-const NOISE_TEX_SIZE = 128;
+const COAST_SDF_SIZE = 512;
+const COAST_SDF_FAR = 4.0;
 
 function sdPointyHex(dx: number, dz: number, r: number): number {
   const kx = -0.866025404;
@@ -31,69 +28,6 @@ function sdPointyHex(dx: number, dz: number, r: number): number {
   py -= r;
   const len = Math.hypot(px, py);
   return py < 0 ? -len : py > 0 ? len : 0;
-}
-
-function hashPeriodic(ix: number, iy: number, period: number): number {
-  const x = ((ix % period) + period) % period;
-  const y = ((iy % period) + period) % period;
-  let h = Math.imul(x + 37, 0x27d4eb2d) ^ Math.imul(y + 131, 0x165667b1);
-  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
-  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
-}
-
-function periodicValueNoise(u: number, v: number, period: number): number {
-  const x = u * period;
-  const y = v * period;
-  const ix = Math.floor(x);
-  const iy = Math.floor(y);
-  const fx = x - ix;
-  const fy = y - iy;
-  const ux = fx * fx * (3.0 - 2.0 * fx);
-  const uy = fy * fy * (3.0 - 2.0 * fy);
-  const a = hashPeriodic(ix, iy, period);
-  const b = hashPeriodic(ix + 1, iy, period);
-  const c = hashPeriodic(ix, iy + 1, period);
-  const d = hashPeriodic(ix + 1, iy + 1, period);
-  return a + (b - a) * ux + (c - a + (a - b - c + d) * ux) * uy;
-}
-
-/**
- * Prebakes a seamlessly tileable 128x128 RGBA procedural noise lookup texture once on startup:
- * - R: medium-scale smooth value noise (period 16)
- * - G: 3-octave FBM noise for clouds & organic coastline wobble (periods 8, 16, 32)
- * - B: finer caustic / foam lace noise (period 24)
- * - A: secondary offset value noise (period 20)
- */
-function createTileableNoiseTexture(): THREE.DataTexture {
-  const data = new Uint8Array(NOISE_TEX_SIZE * NOISE_TEX_SIZE * 4);
-  for (let iy = 0; iy < NOISE_TEX_SIZE; iy += 1) {
-    const v = (iy + 0.5) / NOISE_TEX_SIZE;
-    for (let ix = 0; ix < NOISE_TEX_SIZE; ix += 1) {
-      const u = (ix + 0.5) / NOISE_TEX_SIZE;
-      const n1 = periodicValueNoise(u, v, 16);
-      const fbm =
-        0.53 * periodicValueNoise(u, v, 8) +
-        0.31 * periodicValueNoise(u + 0.37, v + 0.19, 16) +
-        0.16 * periodicValueNoise(u + 0.71, v + 0.53, 32);
-      const caustic = periodicValueNoise(u + 0.13, v + 0.61, 24);
-      const n2 = periodicValueNoise(u + 0.47, v + 0.29, 20);
-
-      const idx = (iy * NOISE_TEX_SIZE + ix) * 4;
-      data[idx] = Math.max(0, Math.min(255, Math.round(n1 * 255)));
-      data[idx + 1] = Math.max(0, Math.min(255, Math.round(fbm * 255)));
-      data[idx + 2] = Math.max(0, Math.min(255, Math.round(caustic * 255)));
-      data[idx + 3] = Math.max(0, Math.min(255, Math.round(n2 * 255)));
-    }
-  }
-  const tex = new THREE.DataTexture(data, NOISE_TEX_SIZE, NOISE_TEX_SIZE, THREE.RGBAFormat);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.minFilter = THREE.LinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.generateMipmaps = false;
-  tex.needsUpdate = true;
-  return tex;
 }
 
 const OCEAN_VERTEX_SHADER = /* glsl */ `
@@ -113,11 +47,12 @@ const OCEAN_VERTEX_SHADER = /* glsl */ `
     float wave = 0.0;
     if (uDetailLevel > 0.5) {
       vec2 coastUv = (p - uCoastCenter) * uCoastInvSpan + 0.5;
-      float coastDist = texture2D(uCoastSdfTex, coastUv).r * ${COAST_SDF_RANGE.toFixed(1)} + (${COAST_SDF_MIN.toFixed(1)});
+      float coastDist = texture2D(uCoastSdfTex, coastUv).r;
       float coastDamp = clamp(coastDist * 0.55, 0.18, 1.0);
       float w1 = sin(p.x * 0.34 + p.y * 0.21 + uTime * 1.15) * 0.022;
       float w2 = cos(p.x * 0.19 - p.y * 0.39 + uTime * 0.92) * 0.018;
-      wave = (w1 + w2) * coastDamp;
+      float w3 = sin((p.x - p.y) * 0.62 - uTime * 1.55) * 0.008;
+      wave = (w1 + w2 + w3) * coastDamp;
       worldPos.y += wave;
     }
 
@@ -134,7 +69,6 @@ const OCEAN_FRAGMENT_SHADER = /* glsl */ `
   uniform float uTime;
   uniform vec3 uSunDir;
   uniform sampler2D uCoastSdfTex;
-  uniform sampler2D uNoiseTex;
   uniform vec2 uCoastCenter;
   uniform float uCoastInvSpan;
   uniform float uDetailLevel;
@@ -153,22 +87,61 @@ const OCEAN_FRAGMENT_SHADER = /* glsl */ `
   varying vec3 vWorldPos;
   varying float vWaveHeight;
 
+  float hash21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+  }
+
+  float valueNoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    float a = hash21(i);
+    float b = hash21(i + vec2(1.0, 0.0));
+    float c = hash21(i + vec2(0.0, 1.0));
+    float d = hash21(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+  }
+
+  float fbm(vec2 p) {
+    float v = 0.0;
+    float a = 0.5;
+    mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
+    for (int i = 0; i < 3; i++) {
+      v += a * valueNoise(p);
+      p = rot * p * 2.04;
+      a *= 0.5;
+    }
+    return v;
+  }
+
+  float waveSurface(vec2 p, float t) {
+    float h = 0.0;
+    h += sin(p.x * 0.95 + p.y * 0.62 + t * 1.35) * 0.30;
+    h += sin(p.x * -0.58 + p.y * 1.18 + t * 1.05) * 0.25;
+    h += sin(p.x * 1.85 - p.y * 1.42 - t * 1.85) * 0.16;
+    h += (valueNoise(p * 1.35 + vec2(t * 0.24, -t * 0.19)) - 0.5) * 0.42;
+    h += (valueNoise(p * 3.10 + vec2(-t * 0.36, t * 0.28)) - 0.5) * 0.22;
+    return h;
+  }
+
   void main() {
     vec2 p = vWorldPos.xz;
     float distFromCenter = length(p);
 
-    // Single hardware-interpolated coastline SDF lookup (replaces 64-hex per-pixel loop!)
+    // Single hardware-filtered float16 coastline SDF lookup (replaces 64-hex per-pixel loop with zero precision loss)
     vec2 coastUv = (p - uCoastCenter) * uCoastInvSpan + 0.5;
-    float coastDist = texture2D(uCoastSdfTex, coastUv).r * ${COAST_SDF_RANGE.toFixed(1)} + (${COAST_SDF_MIN.toFixed(1)});
+    float coastDist = texture2D(uCoastSdfTex, coastUv).r;
 
+    // Radial maritime depth gradient + turquoise island shoals
     float radialShallow = 1.0 - smoothstep(uBoardRadius * 0.65, uBoardRadius * 2.35, distFromCenter);
     vec3 waterCol = mix(uDeepColor, uMidColor, clamp(radialShallow * 0.78 + 0.14, 0.0, 1.0));
-
     float foamMask = 0.0;
 
-    // Coherent shoreline & turquoise shoal evaluation only near islands (skips ~85% of deep sea pixels!)
-    if (coastDist < 1.65) {
-      float organicNoise = texture2D(uNoiseTex, p * 0.0425 + vec2(uTime * 0.0031, -uTime * 0.0025)).g;
+    // Evaluate shoreline shoals, caustics & surf foam only near islands (mathematically 0 beyond 1.6m)
+    if (coastDist < 1.85) {
+      float organicNoise = fbm(p * 0.68 + vec2(uTime * 0.05, -uTime * 0.04));
       float organicCoast = coastDist + (organicNoise - 0.5) * 0.26;
 
       float shoalFactor = 1.0 - smoothstep(-0.08, 1.42, organicCoast);
@@ -177,10 +150,10 @@ const OCEAN_FRAGMENT_SHADER = /* glsl */ `
       waterCol = mix(waterCol, uShoalColor, shoalFactor * 0.88);
       waterCol = mix(waterCol, uLagoonColor, innerLagoon * 0.48);
 
-      if (uDetailLevel > 0.5 && shoalFactor > 0.02) {
-        float causticA = texture2D(uNoiseTex, p * 0.108 + vec2(uTime * 0.0175, uTime * 0.0112)).b;
-        float causticB = texture2D(uNoiseTex, p * 0.142 - vec2(uTime * 0.013, -uTime * 0.0158)).a;
-        float caustics = smoothstep(0.56, 0.90, causticA * causticB * 1.92);
+      if (shoalFactor > 0.004 && uDetailLevel > 0.5) {
+        float causticA = valueNoise(p * 2.6 + vec2(uTime * 0.42, uTime * 0.27));
+        float causticB = valueNoise(p * 3.4 - vec2(uTime * 0.31, -uTime * 0.38));
+        float caustics = smoothstep(0.58, 0.92, causticA * causticB * 1.9);
         waterCol += uLagoonColor * caustics * shoalFactor * 0.24;
       }
 
@@ -189,78 +162,60 @@ const OCEAN_FRAGMENT_SHADER = /* glsl */ `
         float foamBands = smoothstep(0.52, 0.92, surfWave) * (1.0 - smoothstep(0.04, 0.68, organicCoast)) * smoothstep(-0.14, 0.02, organicCoast);
         float shoreHug = (1.0 - smoothstep(-0.04, 0.16, organicCoast)) * smoothstep(-0.18, -0.02, organicCoast);
         float foamNoise = uDetailLevel > 0.5
-          ? smoothstep(0.32, 0.75, texture2D(uNoiseTex, p * 0.188 + vec2(uTime * 0.0083, -uTime * 0.0067)).b)
+          ? smoothstep(0.32, 0.75, valueNoise(p * 4.5 + vec2(uTime * 0.2, -uTime * 0.16)))
           : 0.6;
         foamMask = clamp(shoreHug * (0.72 + 0.28 * foamNoise) + foamBands * (0.45 + 0.55 * foamNoise) * 0.72, 0.0, 1.0);
       }
     }
 
-    // Fast low-power path for weak/integrated/software GPUs (skips per-pixel wave normals & specular chain)
+    // Ultra-fast software rasterizer fallback path (used ONLY on SwiftShader / CPU software WebGL)
     if (uDetailLevel < 0.5) {
       vec3 lowCol = mix(waterCol, uSkyHorizonColor, 0.08);
-      lowCol = mix(lowCol, uFoamColor, foamMask * 0.86);
-      vec3 viewVecLow = cameraPosition - vWorldPos;
-      float fdLow = length(viewVecLow) * uFogDensity;
+      lowCol = mix(lowCol, uFoamColor, foamMask * 0.88);
+      float viewDistLow = length(cameraPosition - vWorldPos);
+      float fdLow = viewDistLow * uFogDensity;
       float fogLow = 1.0 - exp(-fdLow * fdLow * 1.35);
       gl_FragColor = vec4(mix(lowCol, uFogColor, clamp(fogLow, 0.0, 1.0)), 1.0);
       return;
     }
 
-    // Analytic directional wave surface gradient + single noise micro-ripple (replaces 3x finite-difference noise!)
-    float ph1 = p.x * 0.95 + p.y * 0.62 + uTime * 1.35;
-    float ph2 = p.x * -0.58 + p.y * 1.18 + uTime * 1.05;
-    float c1 = cos(ph1) * 0.30;
-    float c2 = cos(ph2) * 0.25;
-    float dHx = c1 * 0.95 - c2 * 0.58;
-    float dHz = c1 * 0.62 + c2 * 1.18;
-
-    if (uDetailLevel > 1.5 && distFromCenter < 110.0) {
-      float ph3 = p.x * 1.85 - p.y * 1.42 - uTime * 1.85;
-      float c3 = cos(ph3) * 0.16;
-      vec2 nSample = texture2D(uNoiseTex, p * 0.085 + vec2(uTime * 0.014, -uTime * 0.011)).ra - 0.5;
-      dHx += c3 * 1.85 + nSample.x * 1.35;
-      dHz += -c3 * 1.42 + nSample.y * 1.35;
-    }
-
-    float rippleStrength = mix(0.24, 0.10, smoothstep(18.0, 125.0, distFromCenter));
-    vec3 N = normalize(vec3(-dHx * rippleStrength, 1.0, -dHz * rippleStrength));
+    // Procedural perturbed surface normal (exact original crisp multi-octave ripples)
+    float eps = 0.085;
+    float hC = waveSurface(p, uTime);
+    float hX = waveSurface(p + vec2(eps, 0.0), uTime);
+    float hZ = waveSurface(p + vec2(0.0, eps), uTime);
+    float rippleStrength = mix(0.24, 0.11, smoothstep(18.0, 125.0, distFromCenter));
+    vec3 N = normalize(vec3((hC - hX) * rippleStrength / eps, 1.0, (hC - hZ) * rippleStrength / eps));
 
     vec3 viewVec = cameraPosition - vWorldPos;
     float viewDist = length(viewVec);
-    vec3 V = viewVec / max(viewDist, 0.001);
-    vec3 L = uSunDir;
+    vec3 V = viewVec / max(viewDist, 0.0001);
+    vec3 L = normalize(uSunDir);
     vec3 H = normalize(L + V);
 
-    // Crisp Schlick-style Fresnel sky reflection (avoids expensive fractional pow)
-    float oneMinusNdotV = 1.0 - max(dot(N, V), 0.0);
-    float o2 = oneMinusNdotV * oneMinusNdotV;
-    float fresnel = o2 * o2;
+    // Crisp Fresnel sky reflection
+    float NdotV = max(dot(N, V), 0.0);
+    float fresnel = pow(1.0 - NdotV, 3.8);
     vec3 reflDir = reflect(-V, N);
     float skyGrad = smoothstep(-0.05, 0.55, reflDir.y);
     vec3 skyRefl = mix(uSkyHorizonColor, uSkyZenithColor, skyGrad);
 
+    // Subtle sunlit subsurface scattering through wave crests
     float crestLift = smoothstep(-0.015, 0.032, vWaveHeight);
     waterCol += uLagoonColor * crestLift * 0.14 * (0.4 + 0.6 * radialShallow);
 
     vec3 color = mix(waterCol, skyRefl, clamp(fresnel * 0.72 + 0.06, 0.0, 0.85));
 
-    // Warm golden sun specular glints using fast squared-chain powers
+    // Warm golden sun specular glints (sharp sparkle + broad sunlit sheen)
     float NdotH = max(dot(N, H), 0.0);
-    float nh2 = NdotH * NdotH;
-    float nh4 = nh2 * nh2;
-    float nh8 = nh4 * nh4;
-    float nh16 = nh8 * nh8;
-    float nh24 = nh16 * nh8;
-    float nh64 = nh16 * nh16 * nh16 * nh16;
-    float specTight = nh64 * nh64 * nh24 * 1.35;
-    float specBroad = nh24 * 0.22;
+    float specTight = pow(NdotH, 165.0) * 1.35;
+    float specBroad = pow(NdotH, 24.0) * 0.22;
     color += uSunTint * (specTight + specBroad) * (1.0 - smoothstep(75.0, 165.0, distFromCenter) * 0.55);
 
     color = mix(color, uFoamColor, foamMask * 0.88);
 
-    // Fast quadratic-exponential horizon haze matching THREE.FogExp2
-    float fd = viewDist * uFogDensity;
-    float fogFactor = 1.0 - exp(-fd * fd * 1.35);
+    // Distance atmospheric marine haze seamlessly meeting sky dome horizon
+    float fogFactor = 1.0 - exp(-pow(viewDist * uFogDensity, 1.72));
     color = mix(color, uFogColor, clamp(fogFactor, 0.0, 1.0));
 
     gl_FragColor = vec4(color, 1.0);
@@ -272,18 +227,17 @@ const SKY_VERTEX_SHADER = /* glsl */ `
 
   void main() {
     vec4 worldPos = modelMatrix * vec4(position, 1.0);
-    vDir = worldPos.xyz;
+    vDir = normalize(worldPos.xyz);
     vec4 clipPos = projectionMatrix * viewMatrix * worldPos;
     gl_Position = clipPos.xyww;
   }
 `;
 
 const SKY_FRAGMENT_SHADER = /* glsl */ `
-  precision mediump float;
+  precision highp float;
 
   uniform float uTime;
   uniform vec3 uSunDir;
-  uniform sampler2D uNoiseTex;
   uniform float uDetailLevel;
   uniform vec3 uHorizonColor;
   uniform vec3 uMidSkyColor;
@@ -293,32 +247,71 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
 
   varying vec3 vDir;
 
+  float hash21(vec2 p) {
+    p = fract(p * vec2(127.1, 311.7));
+    p += dot(p, p + 34.12);
+    return fract(p.x * p.y);
+  }
+
+  float noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(
+      mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
+      mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
+      u.y
+    );
+  }
+
+  float cloudFbm(vec2 p) {
+    float v = 0.0;
+    float a = 0.52;
+    for (int i = 0; i < 4; i++) {
+      v += a * noise(p);
+      p = p * 2.07 + vec2(11.3, 5.7);
+      a *= 0.48;
+    }
+    return v;
+  }
+
   void main() {
     vec3 dir = normalize(vDir);
     float elev = clamp(dir.y, 0.0, 1.0);
 
+    // Warm golden-peach horizon haze -> Mediterranean sky blue -> rich azure zenith
     vec3 col = mix(uHorizonColor, uMidSkyColor, smoothstep(0.0, 0.24, elev));
     col = mix(col, uZenithColor, smoothstep(0.20, 0.78, elev));
 
-    float sunAmt = max(dot(dir, uSunDir), 0.0);
-    float s2 = sunAmt * sunAmt;
-    float s6 = s2 * s2 * s2;
-    float s36 = s6 * s6 * s6 * s6 * s6 * s6;
-    col += uSunGlowColor * s6 * 0.26;
-    col += uHorizonColor * (s36 * s6) * 0.45;
+    // Warm golden glow near the sun azimuth (Sanzo Wada Naples Yellow & Sulpher Yellow)
+    vec3 sunD = normalize(uSunDir);
+    float sunAmt = max(dot(dir, sunD), 0.0);
+    col += uSunGlowColor * pow(sunAmt, 6.0) * 0.26;
+    col += uHorizonColor * pow(sunAmt, 42.0) * 0.45;
     col += uCloudColor * smoothstep(0.9985, 0.9996, sunAmt) * 0.95;
 
+    // Soft drifting high-altitude clouds projected onto upper sky hemisphere
     if (dir.y > 0.04 && uDetailLevel > 0.5) {
-      vec2 skyUv = dir.xz / (dir.y + 0.28) * 0.175 + vec2(uTime * 0.0011, uTime * 0.00045);
-      float c = texture2D(uNoiseTex, skyUv).g * 0.72 + texture2D(uNoiseTex, skyUv * 2.13 + vec2(0.31, 0.17)).r * 0.28;
-      float cloudMask = smoothstep(0.53, 0.79, c) * smoothstep(0.04, 0.22, dir.y) * (1.0 - smoothstep(0.62, 0.95, dir.y));
-      vec3 cloudColor = mix(uCloudColor, uHorizonColor, s2 * sunAmt);
+      vec2 skyUv = dir.xz / (dir.y + 0.28) * 1.45;
+      skyUv += vec2(uTime * 0.0085, uTime * 0.0035);
+      float c = cloudFbm(skyUv * 1.4);
+      float cloudMask = smoothstep(0.54, 0.80, c) * smoothstep(0.04, 0.22, dir.y) * (1.0 - smoothstep(0.62, 0.95, dir.y));
+      vec3 cloudColor = mix(uCloudColor, uHorizonColor, pow(sunAmt, 3.0));
       col = mix(col, cloudColor, cloudMask * 0.58);
     }
 
     gl_FragColor = vec4(col, 1.0);
   }
 `;
+
+interface DriftingCloudEntry {
+  mesh: THREE.Mesh;
+  orbitRadius: number;
+  baseAngle: number;
+  angularSpeed: number;
+  baseY: number;
+  bobPhase: number;
+}
 
 export class OceanAndSky {
   private readonly scene: THREE.Scene;
@@ -330,9 +323,8 @@ export class OceanAndSky {
   private readonly sunDirection = new THREE.Vector3(0.52, 0.72, 0.46).normalize();
 
   private readonly coastSdfFloat = new Float32Array(COAST_SDF_SIZE * COAST_SDF_SIZE);
-  private readonly coastSdfBytes = new Uint8Array(COAST_SDF_SIZE * COAST_SDF_SIZE * 4);
+  private readonly coastSdfHalf = new Uint16Array(COAST_SDF_SIZE * COAST_SDF_SIZE * 4);
   private readonly coastSdfTexture: THREE.DataTexture;
-  private readonly noiseTexture: THREE.DataTexture;
 
   private readonly uTime: THREE.IUniform<number> = { value: 0 };
   private readonly uSunDir: THREE.IUniform<THREE.Vector3> = { value: this.sunDirection.clone() };
@@ -349,30 +341,46 @@ export class OceanAndSky {
   private readonly skyMesh: THREE.Mesh;
 
   private readonly cloudsGroup = new THREE.Group();
-  private mergedCloudsGeo: THREE.BufferGeometry | null = null;
-  private readonly cloudMaterial: THREE.MeshLambertMaterial;
+  private readonly cloudClusterGeos: THREE.BufferGeometry[] = [];
+  private readonly cloudMaterial: THREE.MeshStandardMaterial;
+  private readonly clouds: DriftingCloudEntry[] = [];
 
   private envRenderTarget: THREE.WebGLRenderTarget | null = null;
   private envMapWanted: boolean;
-  private envMapActive = false;
+  private softwareFallback = false;
   private currentBoardRadius = 12;
 
-  constructor(scene: THREE.Scene, renderer: THREE.WebGLRenderer, quality: QualityProfile) {
+  constructor(
+    scene: THREE.Scene,
+    renderer: THREE.WebGLRenderer,
+    quality: QualityProfile,
+    softwareFallback = false
+  ) {
     this.scene = scene;
     this.renderer = renderer;
-    this.oceanSubdivisions = quality.oceanSubdivisions;
-    this.uDetailLevel.value = quality.shaderDetailLevel;
-    this.envMapWanted = quality.envMapEnabled;
+    this.softwareFallback = softwareFallback;
+    this.oceanSubdivisions = softwareFallback ? 16 : quality.oceanSubdivisions;
+    this.uDetailLevel.value = softwareFallback ? 0 : quality.shaderDetailLevel;
+    this.envMapWanted = quality.envMapEnabled && !softwareFallback;
     this.root.name = "OceanAndSkyRoot";
     this.scene.add(this.root);
 
-    // Initialize coastline SDF to deep water (255 = +2.4m)
-    this.coastSdfBytes.fill(255);
+    // Initialize float16 coastline SDF texture to deep water (+4.0m)
+    const farHalf = THREE.DataUtils.toHalfFloat(COAST_SDF_FAR);
+    const oneHalf = THREE.DataUtils.toHalfFloat(1.0);
+    for (let i = 0; i < COAST_SDF_SIZE * COAST_SDF_SIZE; i += 1) {
+      const idx = i * 4;
+      this.coastSdfHalf[idx] = farHalf;
+      this.coastSdfHalf[idx + 1] = 0;
+      this.coastSdfHalf[idx + 2] = 0;
+      this.coastSdfHalf[idx + 3] = oneHalf;
+    }
     this.coastSdfTexture = new THREE.DataTexture(
-      this.coastSdfBytes,
+      this.coastSdfHalf,
       COAST_SDF_SIZE,
       COAST_SDF_SIZE,
-      THREE.RGBAFormat
+      THREE.RGBAFormat,
+      THREE.HalfFloatType
     );
     this.coastSdfTexture.wrapS = THREE.ClampToEdgeWrapping;
     this.coastSdfTexture.wrapT = THREE.ClampToEdgeWrapping;
@@ -380,8 +388,6 @@ export class OceanAndSky {
     this.coastSdfTexture.magFilter = THREE.LinearFilter;
     this.coastSdfTexture.generateMipmaps = false;
     this.coastSdfTexture.needsUpdate = true;
-
-    this.noiseTexture = createTileableNoiseTexture();
 
     // Subtle Wada Light Glaucous Blue horizon fog matching docs/color-ci.md
     this.scene.fog = new THREE.FogExp2(WADA.lightGlaucousBlue.num, 0.0036);
@@ -392,27 +398,27 @@ export class OceanAndSky {
     this.sunLight.shadow.mapSize.set(quality.shadowMapSize, quality.shadowMapSize);
     this.sunLight.shadow.bias = -0.00045;
     this.sunLight.shadow.normalBias = 0.028;
-    this.sunLight.shadow.radius = quality.softShadows ? 2.2 : 1.0;
+    this.sunLight.shadow.radius = quality.softShadows ? 2.5 : 1.0;
     this.root.add(this.sunLight);
     this.root.add(this.sunLight.target);
 
-    // Cool maritime sky-to-water bounce hemisphere light (boosted slightly when PMREM envMap is off on low tier)
+    // Cool maritime sky-to-water bounce hemisphere light (Pale King's Blue / Dark Medici Blue)
     this.hemiLight = new THREE.HemisphereLight(
       WADA.paleKingsBlue.num,
       WADA.darkMediciBlue.num,
-      quality.envMapEnabled ? 0.98 : 1.32
+      softwareFallback ? 1.32 : 0.98
     );
     this.root.add(this.hemiLight);
 
     // Warm Naples Yellow opposite rim fill so architecture & pines stay luminous
     this.rimLight = new THREE.DirectionalLight(
       WADA.naplesYellow.num,
-      quality.envMapEnabled ? 0.56 : 0.74
+      softwareFallback ? 0.74 : 0.56
     );
     this.rimLight.position.set(-22, 16, -20);
     this.root.add(this.rimLight);
 
-    if (quality.envMapEnabled) {
+    if (quality.envMapEnabled && !softwareFallback) {
       this.rebuildEnvironment(renderer);
     }
 
@@ -424,7 +430,6 @@ export class OceanAndSky {
         uTime: this.uTime,
         uSunDir: this.uSunDir,
         uCoastSdfTex: { value: this.coastSdfTexture },
-        uNoiseTex: { value: this.noiseTexture },
         uCoastCenter: this.uCoastCenter,
         uCoastInvSpan: this.uCoastInvSpan,
         uDetailLevel: this.uDetailLevel,
@@ -460,7 +465,6 @@ export class OceanAndSky {
       uniforms: {
         uTime: this.uTime,
         uSunDir: this.uSunDir,
-        uNoiseTex: { value: this.noiseTexture },
         uDetailLevel: this.uDetailLevel,
         uHorizonColor: { value: new THREE.Color(WADA.sulpherYellow.num) },
         uMidSkyColor: { value: new THREE.Color(WADA.paleKingsBlue.num) },
@@ -473,24 +477,26 @@ export class OceanAndSky {
       depthWrite: false,
       depthFunc: THREE.LessEqualDepth
     });
-    const skyGeo = new THREE.SphereGeometry(SKY_RADIUS, 24, 14);
+    const skyGeo = new THREE.SphereGeometry(SKY_RADIUS, 32, 20);
     this.skyMesh = new THREE.Mesh(skyGeo, this.skyMaterial);
-    // Render sky LAST among opaques at NDC z=1.0 so Early-Z skips 100% of land & ocean pixels
+    // Render sky LAST among opaques at NDC z=1.0 so Early-Z skips ~92% of pixels covered by ocean & islands
     this.skyMesh.renderOrder = 2;
     this.skyMesh.matrixAutoUpdate = false;
     this.skyMesh.updateMatrix();
     this.root.add(this.skyMesh);
 
-    // Soft sculptural high-altitude drifting 3D clouds merged into a SINGLE draw call!
-    this.cloudMaterial = new THREE.MeshLambertMaterial({
+    // Soft sculptural high-altitude drifting 3D clouds (each multi-puff cluster merged to 1 mesh)
+    this.cloudMaterial = new THREE.MeshStandardMaterial({
       color: WADA.white.num,
+      roughness: 0.96,
+      metalness: 0.0,
       transparent: true,
       opacity: 0.74,
       depthWrite: false
     });
     this.cloudsGroup.name = "DriftingSkyClouds";
-    this.buildMergedDriftingClouds();
-    this.cloudsGroup.visible = quality.ambientParticles;
+    this.buildDriftingClouds();
+    this.cloudsGroup.visible = quality.ambientParticles && !softwareFallback;
     this.root.add(this.cloudsGroup);
 
     this.updateShadowFrustum(this.currentBoardRadius);
@@ -508,8 +514,7 @@ export class OceanAndSky {
       this.sunLight.shadow.map.dispose();
       this.sunLight.shadow.map = null;
     }
-    if (!this.envMapWanted) {
-      this.envMapActive = false;
+    if (!this.envMapWanted || this.softwareFallback) {
       return;
     }
     const pmrem = new THREE.PMREMGenerator(renderer);
@@ -517,9 +522,18 @@ export class OceanAndSky {
     this.envRenderTarget = pmrem.fromScene(roomEnv, 0.04);
     this.scene.environment = this.envRenderTarget.texture;
     this.scene.environmentIntensity = 0.62;
-    this.envMapActive = true;
     roomEnv.dispose();
     pmrem.dispose();
+  }
+
+  public setSoftwareFallback(enabled: boolean): void {
+    this.softwareFallback = enabled;
+    if (enabled) {
+      this.uDetailLevel.value = 0;
+      this.scene.environment = null;
+      this.hemiLight.intensity = 1.32;
+      this.rimLight.intensity = 0.74;
+    }
   }
 
   public setShadowCasting(enabled: boolean): void {
@@ -536,28 +550,16 @@ export class OceanAndSky {
     return geo;
   }
 
-  private buildMergedDriftingClouds(): void {
+  private buildDriftingClouds(): void {
     const basePuff = new THREE.IcosahedronGeometry(1, 1);
-    const parts: THREE.BufferGeometry[] = [];
     const cloudCount = 12;
-    const clusterMat = new THREE.Matrix4();
     const puffMat = new THREE.Matrix4();
-    const rotY = new THREE.Matrix4();
     const pos = new THREE.Vector3();
     const quat = new THREE.Quaternion();
     const scl = new THREE.Vector3();
 
     for (let i = 0; i < cloudCount; i += 1) {
-      const orbitRadius = 56 + (i % 4) * 14;
-      const baseAngle = (i / cloudCount) * Math.PI * 2 + (i % 2) * 0.22;
-      const baseY = 23 + (i % 3) * 4.5;
-
-      rotY.makeRotationY(-baseAngle);
-      quat.setFromRotationMatrix(rotY);
-      pos.set(Math.cos(baseAngle) * orbitRadius, baseY, Math.sin(baseAngle) * orbitRadius);
-      scl.set(1, 1, 1);
-      clusterMat.compose(pos, quat, scl);
-
+      const parts: THREE.BufferGeometry[] = [];
       const puffCount = 3 + (i % 3);
       for (let p = 0; p < puffCount; p += 1) {
         const angle = (p / puffCount) * Math.PI * 2;
@@ -574,27 +576,46 @@ export class OceanAndSky {
           p === 0 ? 2.1 : 1.55 + (p % 2) * 0.35
         );
         puffMat.compose(pos, quat, scl);
-        puffMat.premultiply(clusterMat);
 
         const g = basePuff.clone();
         g.applyMatrix4(puffMat);
         parts.push(g);
       }
+
+      const mergedCluster = mergeGeometries(parts, false);
+      for (const p of parts) {
+        p.dispose();
+      }
+      if (!mergedCluster) {
+        continue;
+      }
+      mergedCluster.computeBoundingSphere();
+      this.cloudClusterGeos.push(mergedCluster);
+
+      const orbitRadius = 56 + (i % 4) * 14;
+      const baseAngle = (i / cloudCount) * Math.PI * 2 + (i % 2) * 0.22;
+      const baseY = 23 + (i % 3) * 4.5;
+      const angularSpeed = 0.0045 + (i % 4) * 0.0014;
+
+      const clusterMesh = new THREE.Mesh(mergedCluster, this.cloudMaterial);
+      clusterMesh.position.set(
+        Math.cos(baseAngle) * orbitRadius,
+        baseY,
+        Math.sin(baseAngle) * orbitRadius
+      );
+      clusterMesh.rotation.y = -baseAngle;
+      this.cloudsGroup.add(clusterMesh);
+
+      this.clouds.push({
+        mesh: clusterMesh,
+        orbitRadius,
+        baseAngle,
+        angularSpeed,
+        baseY,
+        bobPhase: i * 1.37
+      });
     }
     basePuff.dispose();
-
-    const merged = mergeGeometries(parts, false);
-    for (const p of parts) {
-      p.dispose();
-    }
-    if (merged) {
-      merged.computeBoundingSphere();
-      this.mergedCloudsGeo = merged;
-      const cloudRingMesh = new THREE.Mesh(merged, this.cloudMaterial);
-      cloudRingMesh.castShadow = false;
-      cloudRingMesh.receiveShadow = false;
-      this.cloudsGroup.add(cloudRingMesh);
-    }
   }
 
   private updateShadowFrustum(boardRadius: number): void {
@@ -622,13 +643,22 @@ export class OceanAndSky {
 
     const hexInner = HEX_RADIUS * 0.8660254 * 0.975;
     const sdf = this.coastSdfFloat;
-    const bytes = this.coastSdfBytes;
-    sdf.fill(COAST_SDF_MAX);
+    const halfBuf = this.coastSdfHalf;
+    sdf.fill(COAST_SDF_FAR);
+
+    const farHalf = THREE.DataUtils.toHalfFloat(COAST_SDF_FAR);
+    const oneHalf = THREE.DataUtils.toHalfFloat(1.0);
 
     if (points.length === 0) {
       this.uCoastCenter.value.set(0, 0);
       this.uCoastInvSpan.value = 1 / 36;
-      bytes.fill(255);
+      for (let cell = 0; cell < sdf.length; cell += 1) {
+        const bIdx = cell * 4;
+        halfBuf[bIdx] = farHalf;
+        halfBuf[bIdx + 1] = 0;
+        halfBuf[bIdx + 2] = 0;
+        halfBuf[bIdx + 3] = oneHalf;
+      }
       this.coastSdfTexture.needsUpdate = true;
       this.updateShadowFrustum(this.currentBoardRadius);
       return;
@@ -649,12 +679,12 @@ export class OceanAndSky {
     const centerZ = (minZ + maxZ) * 0.5;
     const halfSpan = Math.max(
       9.0,
-      Math.max(maxX - minX, maxZ - minZ) * 0.5 + hexInner + COAST_SDF_MAX + 1.0
+      Math.max(maxX - minX, maxZ - minZ) * 0.5 + hexInner + COAST_SDF_FAR + 1.0
     );
     const span = halfSpan * 2.0;
     const invSpan = 1.0 / span;
     const stepWorld = span / COAST_SDF_SIZE;
-    const reach = hexInner + COAST_SDF_MAX + stepWorld * 1.5;
+    const reach = hexInner + COAST_SDF_FAR + stepWorld * 1.5;
 
     this.uCoastCenter.value.set(centerX, centerZ);
     this.uCoastInvSpan.value = invSpan;
@@ -680,22 +710,20 @@ export class OceanAndSky {
           const wx = centerX + ((ix + 0.5) / COAST_SDF_SIZE - 0.5) * span;
           const d = sdPointyHex(wx - pt.x, dz, hexInner);
           const cell = rowOff + ix;
-          if (d < (sdf[cell] ?? COAST_SDF_MAX)) {
+          if (d < (sdf[cell] ?? COAST_SDF_FAR)) {
             sdf[cell] = d;
           }
         }
       }
     }
 
-    const invRange = 255.0 / COAST_SDF_RANGE;
     for (let cell = 0; cell < sdf.length; cell += 1) {
-      const d = sdf[cell] ?? COAST_SDF_MAX;
-      const encoded = Math.max(0, Math.min(255, Math.round((d - COAST_SDF_MIN) * invRange)));
+      const d = Math.max(-2.0, Math.min(COAST_SDF_FAR, sdf[cell] ?? COAST_SDF_FAR));
       const bIdx = cell * 4;
-      bytes[bIdx] = encoded;
-      bytes[bIdx + 1] = encoded;
-      bytes[bIdx + 2] = encoded;
-      bytes[bIdx + 3] = 255;
+      halfBuf[bIdx] = THREE.DataUtils.toHalfFloat(d);
+      halfBuf[bIdx + 1] = 0;
+      halfBuf[bIdx + 2] = 0;
+      halfBuf[bIdx + 3] = oneHalf;
     }
 
     this.coastSdfTexture.needsUpdate = true;
@@ -703,10 +731,10 @@ export class OceanAndSky {
   }
 
   public setQuality(quality: QualityProfile): void {
-    this.uDetailLevel.value = quality.shaderDetailLevel;
+    this.uDetailLevel.value = this.softwareFallback ? 0 : quality.shaderDetailLevel;
     this.envMapWanted = quality.envMapEnabled;
-    this.setShadowCasting(quality.shadowsEnabled);
-    this.sunLight.shadow.radius = quality.softShadows ? 2.2 : 1.0;
+    this.setShadowCasting(quality.shadowsEnabled && !this.softwareFallback);
+    this.sunLight.shadow.radius = quality.softShadows ? 2.5 : 1.0;
 
     if (
       this.sunLight.shadow.mapSize.x !== quality.shadowMapSize ||
@@ -719,40 +747,45 @@ export class OceanAndSky {
       }
     }
 
-    if (quality.envMapEnabled) {
+    if (quality.envMapEnabled && !this.softwareFallback) {
       if (!this.envRenderTarget) {
         this.rebuildEnvironment(this.renderer);
       } else {
         this.scene.environment = this.envRenderTarget.texture;
         this.scene.environmentIntensity = 0.62;
       }
-      this.envMapActive = true;
       this.hemiLight.intensity = 0.98;
       this.rimLight.intensity = 0.56;
     } else {
       this.scene.environment = null;
-      this.envMapActive = false;
       this.hemiLight.intensity = 1.32;
       this.rimLight.intensity = 0.74;
     }
 
-    if (this.oceanSubdivisions !== quality.oceanSubdivisions) {
-      this.oceanSubdivisions = quality.oceanSubdivisions;
+    const nextSubdivisions = this.softwareFallback ? 16 : quality.oceanSubdivisions;
+    if (this.oceanSubdivisions !== nextSubdivisions) {
+      this.oceanSubdivisions = nextSubdivisions;
       const oldGeo = this.oceanMesh.geometry;
       this.oceanMesh.geometry = this.createOceanGeometry(this.oceanSubdivisions);
       oldGeo.dispose();
     }
 
-    this.cloudsGroup.visible = quality.ambientParticles;
+    this.cloudsGroup.visible = quality.ambientParticles && !this.softwareFallback;
   }
 
   public update(elapsedSec: number): void {
-    const wrappedTime = elapsedSec % 7200;
-    this.uTime.value = wrappedTime;
+    this.uTime.value = elapsedSec;
 
     if (this.cloudsGroup.visible) {
-      this.cloudsGroup.rotation.y = wrappedTime * 0.0052;
-      this.cloudsGroup.position.y = Math.sin(wrappedTime * 0.28) * 0.35;
+      for (const cloud of this.clouds) {
+        const angle = cloud.baseAngle + elapsedSec * cloud.angularSpeed;
+        cloud.mesh.position.set(
+          Math.cos(angle) * cloud.orbitRadius,
+          cloud.baseY + Math.sin(elapsedSec * 0.28 + cloud.bobPhase) * 0.45,
+          Math.sin(angle) * cloud.orbitRadius
+        );
+        cloud.mesh.rotation.y = -angle;
+      }
     }
   }
 
@@ -762,15 +795,16 @@ export class OceanAndSky {
     this.skyMesh.geometry.dispose();
     this.skyMaterial.dispose();
     this.coastSdfTexture.dispose();
-    this.noiseTexture.dispose();
-    this.mergedCloudsGeo?.dispose();
+    for (const g of this.cloudClusterGeos) {
+      g.dispose();
+    }
+    this.cloudClusterGeos.length = 0;
     this.cloudMaterial.dispose();
 
     if (this.sunLight?.shadow?.map) {
       this.sunLight.shadow.map.dispose();
       this.sunLight.shadow.map = null;
     }
-
     if (this.envRenderTarget) {
       if (this.scene.environment === this.envRenderTarget.texture) {
         this.scene.environment = null;

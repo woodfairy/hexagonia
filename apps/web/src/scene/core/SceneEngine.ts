@@ -439,11 +439,11 @@ export class SceneEngine {
   private reducedMotionMql: MediaQueryList | null = null;
   private readonly isSoftwareRenderer: boolean;
   private drsScale = 1.0;
-  private drsShadowsSuppressed = false;
-  private emaFrameMs = 16.0;
+  private emaWorkMs = 4.0;
   private drsSampleFrames = 0;
   private drsFastWindows = 0;
   private drsWarmupFrames = 24;
+  private shadowFrameTick = 0;
   private disposed = false;
 
   constructor(
@@ -498,13 +498,19 @@ export class SceneEngine {
     this.camera = new THREE.PerspectiveCamera(42, width / height, 0.25, 360);
 
     // Core world systems
-    this.oceanAndSky = new OceanAndSky(this.scene, this.renderer, this.currentQualityProfile);
+    this.oceanAndSky = new OceanAndSky(
+      this.scene,
+      this.renderer,
+      this.currentQualityProfile,
+      this.isSoftwareRenderer
+    );
     if (this.isSoftwareRenderer) {
       this.oceanAndSky.setShadowCasting(false);
     }
+    this.syncDocumentQualityAttr(initialQuality);
     this.cameraRig = new CameraRig(this.camera, dom);
     this.diceTray = new DiceTray3D();
-    this.diceTray.setLowQualityMode(initialQuality === "low" || this.isSoftwareRenderer);
+    this.diceTray.setLowQualityMode(this.isSoftwareRenderer);
 
     // Builders & effects
     this.batchPool = createBatchMaterialPool();
@@ -573,7 +579,13 @@ export class SceneEngine {
   }
 
   private isLowPowerShading(): boolean {
-    return this.currentQualityProfile.shaderDetailLevel === 0 || this.isSoftwareRenderer;
+    return this.isSoftwareRenderer;
+  }
+
+  private syncDocumentQualityAttr(tier: QualityTier): void {
+    if (typeof document !== "undefined" && document.documentElement) {
+      document.documentElement.dataset.quality = this.isSoftwareRenderer ? "low" : tier;
+    }
   }
 
   private applyEffectivePixelRatio(): void {
@@ -958,7 +970,6 @@ export class SceneEngine {
     this.currentQualityTier = tier;
     this.currentQualityProfile = QUALITY_PROFILES[tier];
     this.drsScale = this.isSoftwareRenderer ? 0.55 : 1.0;
-    this.drsShadowsSuppressed = false;
     this.drsWarmupFrames = 24;
     this.applyEffectivePixelRatio();
     this.renderer.setSize(this.cssWidth, this.cssHeight, false);
@@ -977,7 +988,8 @@ export class SceneEngine {
       this.markSceneMaterialsDirty();
     }
 
-    this.diceTray.setLowQualityMode(tier === "low" || this.isSoftwareRenderer);
+    this.diceTray.setLowQualityMode(this.isSoftwareRenderer);
+    this.syncDocumentQualityAttr(tier);
 
     // Rebuild land tile foliage density & static shading batches cleanly when quality tier changes
     if (this.currentBoard) {
@@ -2661,55 +2673,42 @@ export class SceneEngine {
     this.cameraRig.setAspect(width / height);
   }
 
-  private updateDynamicResolution(rawFrameMs: number): void {
+  private updateDynamicResolution(workMs: number): void {
+    if (this.isSoftwareRenderer) {
+      return;
+    }
     if (this.drsWarmupFrames > 0) {
       this.drsWarmupFrames -= 1;
       return;
     }
-    if (rawFrameMs <= 0 || rawFrameMs > 140) {
+    if (workMs <= 0 || workMs > 140) {
       return;
     }
 
-    this.emaFrameMs = this.emaFrameMs * 0.9 + rawFrameMs * 0.1;
+    this.emaWorkMs = this.emaWorkMs * 0.9 + workMs * 0.1;
     this.drsSampleFrames += 1;
-    if (this.drsSampleFrames < 45) {
+    if (this.drsSampleFrames < 90) {
       return;
     }
     this.drsSampleFrames = 0;
 
-    if (this.emaFrameMs > 24.0) {
+    if (this.emaWorkMs > 22.0) {
       this.drsFastWindows = 0;
-      if (this.drsScale > 0.65) {
-        this.drsScale = Math.max(0.65, this.drsScale - 0.12);
+      if (this.drsScale > 0.85) {
+        this.drsScale = Math.max(0.85, this.drsScale - 0.08);
         this.applyEffectivePixelRatio();
         this.renderer.setSize(this.cssWidth, this.cssHeight, false);
-      }
-      if (
-        this.emaFrameMs > 30.0 &&
-        this.renderer.shadowMap.enabled &&
-        !this.drsShadowsSuppressed
-      ) {
-        this.drsShadowsSuppressed = true;
-        this.syncShadowPipeline(false, this.currentQualityProfile.softShadows);
       }
       return;
     }
 
-    if (!this.isSoftwareRenderer && this.emaFrameMs < 11.5 && (this.drsScale < 1.0 || this.drsShadowsSuppressed)) {
+    if (this.emaWorkMs < 11.0 && this.drsScale < 1.0) {
       this.drsFastWindows += 1;
       if (this.drsFastWindows >= 2) {
         this.drsFastWindows = 0;
-        this.drsScale = Math.min(1.0, this.drsScale + 0.1);
+        this.drsScale = Math.min(1.0, this.drsScale + 0.08);
         this.applyEffectivePixelRatio();
         this.renderer.setSize(this.cssWidth, this.cssHeight, false);
-        if (
-          this.drsScale >= 0.99 &&
-          this.drsShadowsSuppressed &&
-          this.currentQualityProfile.shadowsEnabled
-        ) {
-          this.drsShadowsSuppressed = false;
-          this.syncShadowPipeline(true, this.currentQualityProfile.softShadows);
-        }
       }
     } else {
       this.drsFastWindows = 0;
@@ -2735,9 +2734,10 @@ export class SceneEngine {
         this.elapsedSec += deltaSec;
       }
 
-      this.updateDynamicResolution(rawFrameMs);
+      const workStartMs = performance.now();
       this.updateFrame(this.elapsedSec, deltaSec);
       this.renderFrame();
+      this.updateDynamicResolution(performance.now() - workStartMs);
     };
     this.rafId = window.requestAnimationFrame(tick);
   }
@@ -2747,9 +2747,17 @@ export class SceneEngine {
 
     const rm = this.reducedMotion;
     this.oceanAndSky.update(rm ? 0 : elapsedSec);
+    this.biomeFactory.updateAnimations?.(rm ? 0 : elapsedSec);
     this.cameraRig.update(deltaSec);
     this.effects.update(elapsedSec, deltaSec);
     this.diceTray.update(deltaSec);
+
+    if (!rm && this.renderer.shadowMap.enabled) {
+      this.shadowFrameTick = (this.shadowFrameTick + 1) % 3;
+      if (this.shadowFrameTick === 0) {
+        this.renderer.shadowMap.needsUpdate = true;
+      }
+    }
 
     // Fold newly dropped-in roads/settlements/cities into the static pieces batch once their spring settles
     if (this.hasUnsettledPieces) {

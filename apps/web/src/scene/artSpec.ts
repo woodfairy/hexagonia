@@ -274,46 +274,46 @@ export const QUALITY_PROFILES: Record<QualityTier, QualityProfile> = {
     shadowMapSize: 512,
     shadowsEnabled: false,
     softShadows: false,
-    envMapEnabled: false,
-    shaderDetailLevel: 0,
-    oceanSubdivisions: 16,
-    treeDensityScale: 0.5,
+    envMapEnabled: true,
+    shaderDetailLevel: 1,
+    oceanSubdivisions: 32,
+    treeDensityScale: 0.65,
     ambientParticles: false,
     antialias: false
   },
   medium: {
-    maxPixelRatio: 1.25,
-    shadowMapSize: 1024,
-    shadowsEnabled: true,
-    softShadows: false,
-    envMapEnabled: true,
-    shaderDetailLevel: 1,
-    oceanSubdivisions: 28,
-    treeDensityScale: 0.75,
-    ambientParticles: true,
-    antialias: false
-  },
-  high: {
     maxPixelRatio: 1.5,
-    shadowMapSize: 1536,
+    shadowMapSize: 1024,
     shadowsEnabled: true,
     softShadows: true,
     envMapEnabled: true,
     shaderDetailLevel: 2,
-    oceanSubdivisions: 48,
-    treeDensityScale: 1.0,
+    oceanSubdivisions: 64,
+    treeDensityScale: 0.85,
     ambientParticles: true,
     antialias: true
   },
-  ultra: {
+  high: {
     maxPixelRatio: 2.0,
     shadowMapSize: 2048,
     shadowsEnabled: true,
     softShadows: true,
     envMapEnabled: true,
     shaderDetailLevel: 2,
-    oceanSubdivisions: 64,
-    treeDensityScale: 1.15,
+    oceanSubdivisions: 96,
+    treeDensityScale: 1.0,
+    ambientParticles: true,
+    antialias: true
+  },
+  ultra: {
+    maxPixelRatio: 2.0,
+    shadowMapSize: 4096,
+    shadowsEnabled: true,
+    softShadows: true,
+    envMapEnabled: true,
+    shaderDetailLevel: 2,
+    oceanSubdivisions: 128,
+    treeDensityScale: 1.2,
     ambientParticles: true,
     antialias: true
   }
@@ -369,6 +369,7 @@ export interface BiomeFactoryContract {
     quality: QualityProfile,
     isScenarioSetup?: boolean
   ): BuiltTileResult;
+  updateAnimations?(elapsedSec: number): void;
   dispose(): void;
 }
 
