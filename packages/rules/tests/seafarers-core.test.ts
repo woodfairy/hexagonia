@@ -787,6 +787,21 @@ describe("seafarers core rules hardening", () => {
           tile.id !== protectedSeaTile.id &&
           tile.edgeIds.every((edgeId) => !protectedSeaTile.edgeIds.includes(edgeId))
       )!;
+      const pirateStartSeaTile = seaTiles.find(
+        (tile) =>
+          tile.id !== protectedSeaTile.id &&
+          tile.id !== unprotectedSeaTile.id
+      )!;
+
+      // Off-board pirate scenarios initialize pirateOnFrame === true and must NOT offer PIRATE_FRAME_TILE_ID while already off-board
+      expect(state.pirateOnFrame).toBe(true);
+      expect(
+        createSnapshot(state, "p1").allowedMoves.pirateMoveOptions.map((option) => option.tileId)
+      ).not.toContain(PIRATE_FRAME_TILE_ID);
+
+      // Move pirate onto a sea tile so PIRATE_FRAME_TILE_ID becomes a legal destination
+      pirateStartSeaTile.occupant = "pirate";
+      state.pirateOnFrame = false;
 
       // p2 has 2 public VP (protected) with a ship on protectedSeaTile
       state.players[1]!.specialVictoryPoints = 2;

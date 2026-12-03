@@ -563,6 +563,22 @@ describe("complete 9-scenario + base matrix invariants", () => {
           }
           expect(numberedLandCount).toBeGreaterThan(0);
 
+          // Red-number adjacency invariant on official_variable boards
+          // (2025 PDF p. 9 explicitly permits adjacent 6/8 on Fog Islands variable setup)
+          if (layoutMode === "official_variable" && scenarioId !== "seafarers.fog_islands") {
+            const tileById = new Map(state.board.tiles.map((tile) => [tile.id, tile]));
+            for (const edge of state.board.edges) {
+              if (edge.tileIds.length !== 2) {
+                continue;
+              }
+              const left = tileById.get(edge.tileIds[0]!);
+              const right = tileById.get(edge.tileIds[1]!);
+              const leftRed = left?.token === 6 || left?.token === 8;
+              const rightRed = right?.token === 6 || right?.token === 8;
+              expect(leftRed && rightRed).toBe(false);
+            }
+          }
+
           // Port invariant: every port sits on a coastal edge touching at least 1 visible land tile
           for (const port of state.board.ports) {
             const edge = getEdgeById(state, port.edgeId);
@@ -943,6 +959,57 @@ describe("Scenario 3: Fog Islands", () => {
     const wonState = applyAction(state, "p1", { type: "build_city", vertexId: p1.settlements[0]! });
     expect(wonState.phase).toBe("game_over");
     expect(wonState.winnerId).toBe("p1");
+  });
+
+  it("reveals adjacent hidden fog tile immediately when an initial setup ship touches a fog intersection", () => {
+    let state = createScenarioMatch("seafarers.fog_islands", {
+      seed: "fog-initial-ship-reveal",
+      playerCount: 4,
+      layoutMode: "official_fixed"
+    });
+    const hiddenTileIds = new Set(
+      state.board.tiles.filter((tile) => tile.kind === "fog" && tile.hidden).map((tile) => tile.id)
+    );
+    const snap = createSnapshot(state, "p1");
+    let chosenVertexId: string | null = null;
+    let chosenEdgeId: string | null = null;
+    for (const vId of snap.allowedMoves.initialSettlementVertexIds) {
+      const vertex = getVertexById(state, vId);
+      for (const eId of vertex.edgeIds) {
+        const edge = getEdgeById(state, eId);
+        if (!edge.shipAllowed || edge.blockedByPirate) {
+          continue;
+        }
+        const farVertexId = getOtherVertexId(edge, vId);
+        const touchesHidden =
+          edge.tileIds.some((tId) => hiddenTileIds.has(tId)) ||
+          getVertexById(state, farVertexId).tileIds.some((tId) => hiddenTileIds.has(tId));
+        if (touchesHidden) {
+          chosenVertexId = vId;
+          chosenEdgeId = eId;
+          break;
+        }
+      }
+      if (chosenVertexId && chosenEdgeId) {
+        break;
+      }
+    }
+    expect(chosenVertexId).not.toBeNull();
+    expect(chosenEdgeId).not.toBeNull();
+
+    state = applyAction(state, "p1", {
+      type: "place_initial_settlement",
+      vertexId: chosenVertexId!
+    });
+    state = applyAction(state, "p1", {
+      type: "place_initial_road",
+      edgeId: chosenEdgeId!,
+      routeType: "ship"
+    });
+    const revealEvents = state.eventLog.filter((event) => event.type === "fog_tile_revealed");
+    expect(revealEvents.length).toBeGreaterThanOrEqual(1);
+    const hiddenAfter = state.board.tiles.filter((tile) => tile.kind === "fog" && tile.hidden).length;
+    expect(hiddenAfter).toBeLessThan(hiddenTileIds.size);
   });
 });
 
@@ -1520,6 +1587,51 @@ describe("Scenario 6: Cloth for Catan", () => {
     const finishedCloth = applyAction(endState, "p1", { type: "roll_dice" });
     expect(finishedCloth.phase).toBe("game_over");
     expect(finishedCloth.winnerId).toBe("p2");
+
+    // 5. All villages are vertex-anchored (edgeId === null, vertex.site populated) and 5-6p (12 villages) only ends at < 4 remaining (9 depleted, NOT 5!)
+    const extendedCloth = createScenarioMatch("seafarers.cloth_for_catan", {
+      seed: "cloth-56-endgame",
+      playerCount: 5,
+      layoutMode: "official_fixed"
+    });
+    const extVillages = extendedCloth.board.sites.filter(
+      (site): site is Extract<BoardSiteView, { type: "village" }> => site.type === "village"
+    );
+    expect(extVillages).toHaveLength(12);
+    for (const v of extVillages) {
+      expect(v.edgeId).toBeNull();
+      expect(getVertexById(extendedCloth, v.vertexId).site?.id).toBe(v.id);
+    }
+
+    prepareTurnState(extendedCloth, "p1", "turn_roll", 8);
+    // Deplete 5 villages (7 remaining >= 4): game must NOT end!
+    for (const v of extVillages.slice(0, 5)) {
+      v.clothSupply = 0;
+    }
+    const sixthVillage = extVillages[5]!;
+    sixthVillage.clothSupply = 2;
+    placeRouteDirect(extendedCloth, "p1", getVertexById(extendedCloth, sixthVillage.vertexId).edgeIds[0]!, "ship", 1);
+    extendedCloth.randomState = findRandomStateForTotal(sixthVillage.numberToken);
+    const stillRunning = applyAction(extendedCloth, "p1", { type: "roll_dice" });
+    expect(stillRunning.phase).not.toBe("game_over");
+    expect(stillRunning.winnerId).toBeNull();
+
+    // Now deplete 8 villages and leave 1 cloth on the 9th (leaving 3 remaining < 4 after roll): game MUST end!
+    prepareTurnState(stillRunning, "p1", "turn_roll", 9);
+    const runningVillages = stillRunning.board.sites.filter(
+      (site): site is Extract<BoardSiteView, { type: "village" }> => site.type === "village"
+    );
+    for (const v of runningVillages.slice(0, 8)) {
+      v.clothSupply = 0;
+    }
+    const ninthVillage = runningVillages[8]!;
+    ninthVillage.clothSupply = 1;
+    placeRouteDirect(stillRunning, "p1", getVertexById(stillRunning, ninthVillage.vertexId).edgeIds[0]!, "ship", 1);
+    stillRunning.players[0]!.specialVictoryPoints = 10;
+    stillRunning.randomState = findRandomStateForTotal(ninthVillage.numberToken);
+    const finished56 = applyAction(stillRunning, "p1", { type: "roll_dice" });
+    expect(finished56.phase).toBe("game_over");
+    expect(finished56.winnerId).toBe("p1");
   });
 });
 
@@ -1732,17 +1844,12 @@ describe("Scenario 7: The Pirate Islands", () => {
     expect(afterSpecialEnd.eventLog.some((e) => e.type === "fortress_attacked")).toBe(false);
 
     // 2b. Settlement supply cap before fortress capture: 4 settlements max (5th piece is imprisoned under fortress!)
-    // Place the 4th settlement on a non-coastal inland home vertex so coastal shortest-path analysis stays untouched.
     prepareTurnState(state, "p1", "turn_action", 6);
-    const openInlandHomeVertices = findOpenLandVerticesOnRegion(
+    const openHomeVertices = findOpenLandVerticesOnRegion(
       state,
-      (vertex) => vertex.islandId === homeIslandId && !vertex.coastal,
+      (vertex) => vertex.islandId === homeIslandId,
       2
     );
-    const openHomeVertices =
-      openInlandHomeVertices.length >= 2
-        ? openInlandHomeVertices
-        : findOpenLandVerticesOnRegion(state, (vertex) => vertex.islandId === homeIslandId, 2);
     expect(openHomeVertices.length).toBeGreaterThanOrEqual(2);
     // P1 currently has 3 settlements -> place 4th settlement
     placeBuildingDirect(state, "p1", openHomeVertices[0]!.id, "settlement");
@@ -1819,6 +1926,194 @@ describe("Scenario 7: The Pirate Islands", () => {
     });
     expect(wonPirate.phase).toBe("game_over");
     expect(wonPirate.winnerId).toBe("p1");
+  });
+
+  it("allows detouring fleets around opponent ships without softlock, preserves assault fleet on coastal home settlements, and keeps non-prefix player colors lane-aligned", () => {
+    // A. Blue & White 3-4p: Blue occupies shared edge 0:-2 side 4, White detours around it and still reaches fortress
+    let detourState = createScenarioMatch("seafarers.pirate_islands", {
+      seed: "pirate-detour-test",
+      playerCount: 4,
+      layoutMode: "official_fixed"
+    });
+    // Clear pirate blocks so route topology is tested directly
+    for (const tile of detourState.board.tiles) {
+      if (tile.occupant === "pirate") {
+        tile.occupant = null;
+      }
+    }
+    for (const edge of detourState.board.edges) {
+      edge.blockedByPirate = false;
+    }
+
+    const blue = detourState.players.find((p) => p.color === "blue")!;
+    const white = detourState.players.find((p) => p.color === "white")!;
+    const blueLanding = detourState.board.sites.find(
+      (s): s is Extract<BoardSiteView, { type: "landing" }> => s.type === "landing" && s.beachheadColor === "blue"
+    )!;
+    const blueFortress = detourState.board.sites.find(
+      (s): s is Extract<BoardSiteView, { type: "fortress" }> => s.type === "fortress" && s.fortressColor === "blue"
+    )!;
+    const whiteLanding = detourState.board.sites.find(
+      (s): s is Extract<BoardSiteView, { type: "landing" }> => s.type === "landing" && s.beachheadColor === "white"
+    )!;
+    const whiteFortress = detourState.board.sites.find(
+      (s): s is Extract<BoardSiteView, { type: "fortress" }> => s.type === "fortress" && s.fortressColor === "white"
+    )!;
+
+    const findOpenDetour = (
+      startVertexId: string,
+      targetVertexId: string,
+      blockedVertices: Set<string>
+    ): { edgeIds: string[]; vertexIds: string[] } | null => {
+      const visited = new Set<string>([startVertexId]);
+      const parent = new Map<string, { prev: string; edgeId: string }>();
+      const queue = [startVertexId];
+      while (queue.length > 0) {
+        const cur = queue.shift()!;
+        if (cur === targetVertexId) {
+          const edgeIds: string[] = [];
+          const vertexIds: string[] = [cur];
+          let c = cur;
+          while (parent.has(c)) {
+            const step = parent.get(c)!;
+            edgeIds.push(step.edgeId);
+            vertexIds.push(step.prev);
+            c = step.prev;
+          }
+          return { edgeIds: edgeIds.reverse(), vertexIds: vertexIds.reverse() };
+        }
+        for (const eId of getVertexById(detourState, cur).edgeIds) {
+          const e = getEdgeById(detourState, eId);
+          if (!e.shipAllowed || e.ownerId) {
+            continue;
+          }
+          const nxt = getOtherVertexId(e, cur);
+          if (visited.has(nxt) || blockedVertices.has(nxt)) {
+            continue;
+          }
+          visited.add(nxt);
+          parent.set(nxt, { prev: cur, edgeId: eId });
+          queue.push(nxt);
+        }
+      }
+      return null;
+    };
+
+    // Place Blue on Blue's unique shortest landing->fortress path (including the contested 0:-2 side 4 edge shared with White's shortest path)
+    const whiteStartEdge = getEdgeById(detourState, white.ships[0]!);
+    const whiteTip = whiteStartEdge.vertexIds.find((vId) => vId !== white.settlements[0])!;
+    const tile0m2 = detourState.board.tiles.find((t) => t.q === 0 && t.r === -2)!;
+    const tileM1m2 = detourState.board.tiles.find((t) => t.q === -1 && t.r === -2)!;
+    const blueContestedEdges = [
+      tile0m2.edgeIds[5]!,
+      tile0m2.edgeIds[4]!,
+      tileM1m2.edgeIds[5]!,
+      tileM1m2.edgeIds[4]!
+    ];
+    for (const eId of blueContestedEdges) {
+      placeRouteDirect(detourState, blue.id, eId, "ship", 1);
+    }
+
+    // Confirm Blue occupied the contested 0:-2 side 4 edge
+    const contestedEdge = getEdgeById(detourState, tile0m2.edgeIds[4]!);
+    expect(contestedEdge.ownerId).toBe(blue.id);
+
+    // Now White must build a non-shortest detour (leg2 length > 4) avoiding ALL Blue-occupied edges and still legally reach whiteFortress via applyAction!
+    // Pick a valid vertex-disjoint (leg1, leg2) pair through whiteLanding so leg1 does not consume leg2's exit from the landing.
+    const whiteLandingOpenNeighbors = getVertexById(detourState, whiteLanding.vertexId).edgeIds
+      .map((id) => getEdgeById(detourState, id))
+      .filter((edge) => edge.shipAllowed && !edge.ownerId)
+      .map((edge) => ({ edgeId: edge.id, neighborVertexId: getOtherVertexId(edge, whiteLanding.vertexId) }));
+
+    let whiteFullRouteEdgeIds: string[] | null = null;
+    for (const entry of whiteLandingOpenNeighbors) {
+      const leg1Prefix = findOpenDetour(
+        whiteTip,
+        entry.neighborVertexId,
+        new Set([white.settlements[0]!, whiteLanding.vertexId, whiteFortress.vertexId])
+      );
+      if (!leg1Prefix) {
+        continue;
+      }
+      const leg2 = findOpenDetour(
+        whiteLanding.vertexId,
+        whiteFortress.vertexId,
+        new Set([white.settlements[0]!, ...leg1Prefix.vertexIds])
+      );
+      if (leg2) {
+        whiteFullRouteEdgeIds = [...leg1Prefix.edgeIds, entry.edgeId, ...leg2.edgeIds];
+        break;
+      }
+    }
+    expect(whiteFullRouteEdgeIds).not.toBeNull();
+
+    prepareTurnState(detourState, white.id, "turn_action", 5);
+    for (const eId of whiteFullRouteEdgeIds!) {
+      const wp = detourState.players.find((p) => p.id === white.id)!;
+      wp.resources.lumber += 1;
+      wp.resources.wool += 1;
+      detourState = applyAction(detourState, white.id, { type: "build_ship", edgeId: eId });
+    }
+    expect(createSnapshot(detourState, white.id).allowedMoves.fortressVertexIds).toContain(whiteFortress.vertexId);
+
+    // B. Red settling a coastal home port closer to landing does NOT break extending Red's pre-placed ship
+    let redCoastalState = createScenarioMatch("seafarers.pirate_islands", {
+      seed: "pirate-red-coastal",
+      playerCount: 3,
+      layoutMode: "official_fixed"
+    });
+    const red = redCoastalState.players.find((p) => p.color === "red")!;
+    const redTile = redCoastalState.board.tiles.find((t) => t.q === 3 && t.r === 0)!;
+    const redPortVertex = redTile.vertexIds[0]!; // corner 0 on 3:0 (closer to landing than pre-placed corner 3)
+    placeBuildingDirect(redCoastalState, red.id, redPortVertex, "settlement");
+    prepareTurnState(redCoastalState, red.id, "turn_action", 4);
+    const redStartEdge = getEdgeById(redCoastalState, red.ships[0]!);
+    const redShipTip = redStartEdge.vertexIds.find((vId) => vId !== red.settlements[0])!;
+    const nextRedEdge = getVertexById(redCoastalState, redShipTip).edgeIds
+      .map((id) => getEdgeById(redCoastalState, id))
+      .find((edge) => edge.id !== redStartEdge.id && edge.shipAllowed && !edge.ownerId && !edge.blockedByPirate)!;
+    expect(nextRedEdge).toBeDefined();
+    redCoastalState.players.find((p) => p.id === red.id)!.resources = {
+      brick: 0,
+      lumber: 1,
+      ore: 0,
+      grain: 0,
+      wool: 1
+    };
+    redCoastalState = applyAction(redCoastalState, red.id, { type: "build_ship", edgeId: nextRedEdge.id });
+    expect(redCoastalState.players.find((p) => p.id === red.id)!.ships).toContain(nextRedEdge.id);
+
+    // C. Non-prefix player colors in 3p Pirate Islands (red, blue, orange) keep orange's start/landing/fortress lane-aligned
+    const nonPrefixState = createMatchState({
+      matchId: "pirate-non-prefix",
+      roomId: "room-1",
+      seed: "pirate-non-prefix-seed",
+      gameConfig: createGameConfig({
+        rulesFamily: "seafarers",
+        scenarioId: "seafarers.pirate_islands",
+        layoutMode: "official_fixed",
+        boardSize: "standard",
+        startingPlayer: { mode: "manual", seatIndex: 0 }
+      }),
+      players: [
+        { id: "p1", username: "P1", color: "red", seatIndex: 0 },
+        { id: "p2", username: "P2", color: "blue", seatIndex: 1 },
+        { id: "p3", username: "P3", color: "orange", seatIndex: 2 }
+      ]
+    });
+    const orange = nonPrefixState.players.find((p) => p.color === "orange")!;
+    const orangeLanding = nonPrefixState.board.sites.find(
+      (s): s is Extract<BoardSiteView, { type: "landing" }> => s.type === "landing" && s.beachheadColor === "orange"
+    )!;
+    const orangeFortress = nonPrefixState.board.sites.find(
+      (s): s is Extract<BoardSiteView, { type: "fortress" }> => s.type === "fortress" && s.fortressColor === "orange"
+    )!;
+    const swLandingTile = nonPrefixState.board.tiles.find((t) => t.q === -3 && t.r === 0)!;
+    const swFortressTile = nonPrefixState.board.tiles.find((t) => t.q === -3 && t.r === -1)!;
+    expect(orangeLanding.vertexId).toBe(swLandingTile.vertexIds[2]);
+    expect(orangeFortress.vertexId).toBe(swFortressTile.vertexIds[3]);
+    expect(orange.settlements).toHaveLength(1);
+    expect(orange.ships).toHaveLength(1);
   });
 });
 

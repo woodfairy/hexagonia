@@ -20,7 +20,7 @@ import type { RoomLifecycleService } from "./roomLifecycleService.js";
 
 export type RealtimeHubDatabase = Pick<
   Database,
-  "getRoom" | "loadMatchState" | "saveMatchState" | "appendMatchEvent"
+  "getRoom" | "loadMatchState" | "saveMatchState" | "saveMatchTransition"
 >;
 export type RealtimeHubLogger = Pick<FastifyBaseLogger, "warn">;
 export interface RealtimeSocket {
@@ -33,6 +33,7 @@ export interface SocketContext {
   user: AuthUser;
   roomId: string | null;
   matchId: string | null;
+  matchSubscriptionToken: number;
 }
 
 export class RealtimeHub {
@@ -62,7 +63,8 @@ export class RealtimeHub {
       socket,
       user,
       roomId: null,
-      matchId: null
+      matchId: null,
+      matchSubscriptionToken: 0
     };
     this.contexts.add(context);
     return context;
@@ -70,8 +72,18 @@ export class RealtimeHub {
 
   async unregisterConnection(context: SocketContext): Promise<void> {
     this.contexts.delete(context);
-    await this.unsubscribeRoom(context);
-    await this.unsubscribeMatch(context);
+    context.matchSubscriptionToken += 1;
+    try {
+      await this.unsubscribeRoom(context);
+    } catch (error) {
+      this.logger.warn({ error, userId: context.user.id }, "failed to unsubscribe room on disconnect");
+    } finally {
+      try {
+        await this.unsubscribeMatch(context);
+      } catch (error) {
+        this.logger.warn({ error, userId: context.user.id }, "failed to unsubscribe match on disconnect");
+      }
+    }
   }
 
   async subscribeRoom(context: SocketContext, roomId: string): Promise<void> {
@@ -97,38 +109,48 @@ export class RealtimeHub {
 
   async subscribeMatch(context: SocketContext, matchId: string): Promise<void> {
     await this.unsubscribeMatch(context);
-    context.matchId = matchId;
-    this.clearPendingMatchDisconnect(matchId, context.user.id);
-    this.clearPendingMatchEviction(matchId, context.user.id);
-
-    if (!this.matchSubscribers.has(matchId)) {
-      this.matchSubscribers.set(matchId, new Set());
+    if (!this.contexts.has(context)) {
+      return;
     }
-    this.matchSubscribers.get(matchId)!.add(context);
+
+    const subscriptionToken = ++context.matchSubscriptionToken;
 
     const subscribed = await this.withMatchLock(matchId, async () => {
-      let state: GameState;
-      try {
-        state = await this.getMatchState(matchId);
-      } catch (error) {
-        this.removeMatchSubscriber(matchId, context);
-        throw error;
+      if (!this.contexts.has(context) || context.matchSubscriptionToken !== subscriptionToken) {
+        return false;
       }
 
-      if (state.players.some((player) => player.id === context.user.id)) {
-        const connectedState = updatePlayerConnection(state, context.user.id, true);
-        await this.db.saveMatchState(connectedState);
-        this.activeMatches.set(matchId, connectedState);
+      const state = await this.getMatchState(matchId);
+      if (!state.players.some((player) => player.id === context.user.id)) {
+        this.send(context.socket, {
+          type: "match.error",
+          errorCode: "match.player_not_in_match"
+        });
+        return false;
+      }
+
+      const connectedState = updatePlayerConnection(state, context.user.id, true);
+      await this.db.saveMatchState(connectedState);
+      this.activeMatches.set(matchId, connectedState);
+
+      if (!this.contexts.has(context) || context.matchSubscriptionToken !== subscriptionToken) {
+        if (!this.hasActiveMatchSubscription(matchId, context.user.id)) {
+          this.scheduleMatchDisconnect(matchId, context.user.id);
+          this.startMatchEvictionTimer(matchId, context.user.id);
+        }
         this.broadcastMatchState(connectedState);
-        return true;
+        return false;
       }
 
-      this.removeMatchSubscriber(matchId, context);
-      this.send(context.socket, {
-        type: "match.error",
-        errorCode: "match.player_not_in_match"
-      });
-      return false;
+      this.clearPendingMatchDisconnect(matchId, context.user.id);
+      this.clearPendingMatchEviction(matchId, context.user.id);
+      context.matchId = matchId;
+      if (!this.matchSubscribers.has(matchId)) {
+        this.matchSubscribers.set(matchId, new Set());
+      }
+      this.matchSubscribers.get(matchId)!.add(context);
+      this.broadcastMatchState(connectedState);
+      return true;
     });
 
     if (!subscribed) {
@@ -183,18 +205,29 @@ export class RealtimeHub {
   async applyMatchAction(userId: string, matchId: string, action: ActionIntent): Promise<void> {
     await this.withMatchLock(matchId, async () => {
       const state = await this.getMatchState(matchId);
+      if (!state.players.some((player) => player.id === userId)) {
+        throw createErrorDescriptorError("match.player_not_in_match");
+      }
+
       const previousEventCount = state.eventLog.length;
       const nextState = applyAction(state, userId, action);
       const newEvents = nextState.eventLog.slice(previousEventCount);
 
-      await this.db.saveMatchState(nextState);
-      for (let i = 0; i < newEvents.length; i += 1) {
-        await this.db.appendMatchEvent(matchId, previousEventCount + i + 1, newEvents[i]!);
-      }
+      await this.db.saveMatchTransition(
+        nextState,
+        newEvents.map((event, index) => ({
+          seq: previousEventCount + index + 1,
+          event
+        }))
+      );
 
       this.activeMatches.set(matchId, nextState);
       this.broadcastMatchState(nextState, newEvents);
     });
+  }
+
+  runWithMatchLock<T>(matchId: string, fn: () => Promise<T>): Promise<T> {
+    return this.withMatchLock(matchId, fn);
   }
 
   terminateMatch(matchId: string, reason: ErrorDescriptor): void {
@@ -247,6 +280,7 @@ export class RealtimeHub {
   }
 
   private async unsubscribeMatch(context: SocketContext): Promise<void> {
+    context.matchSubscriptionToken += 1;
     if (!context.matchId) {
       return;
     }
@@ -288,17 +322,29 @@ export class RealtimeHub {
       return;
     }
 
+    const participantIds = new Set(state.players.map((player) => player.id));
     for (const context of subscribers) {
-      this.send(context.socket, {
-        type: "match.snapshot",
-        snapshot: createSnapshot(state, context.user.id)
-      });
+      if (!participantIds.has(context.user.id)) {
+        continue;
+      }
 
-      for (const event of newEvents) {
+      try {
         this.send(context.socket, {
-          type: "match.event",
-          event
+          type: "match.snapshot",
+          snapshot: createSnapshot(state, context.user.id)
         });
+
+        for (const event of newEvents) {
+          this.send(context.socket, {
+            type: "match.event",
+            event
+          });
+        }
+      } catch (error) {
+        this.logger.warn(
+          { error, matchId: state.matchId, userId: context.user.id },
+          "failed to broadcast match snapshot to subscriber"
+        );
       }
     }
 
@@ -573,17 +619,6 @@ export class RealtimeHub {
       if (this.matchLocks.get(matchId) === tail) {
         this.matchLocks.delete(matchId);
       }
-    }
-  }
-
-  private removeMatchSubscriber(matchId: string, context: SocketContext): void {
-    const subscribers = this.matchSubscribers.get(matchId);
-    subscribers?.delete(context);
-    if (subscribers && subscribers.size === 0) {
-      this.matchSubscribers.delete(matchId);
-    }
-    if (context.matchId === matchId) {
-      context.matchId = null;
     }
   }
 

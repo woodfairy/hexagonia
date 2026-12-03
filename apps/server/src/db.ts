@@ -564,41 +564,89 @@ export class Database {
   }
 
   async createMatch(state: GameState): Promise<void> {
-    await this.pool.query(
-      `
-      insert into matches (id, room_id, seed, status, winner_id)
-      values ($1, $2, $3, $4, $5)
-      `,
-      [state.matchId, state.roomId, state.seed, state.phase, state.winnerId]
-    );
-
-    await this.saveMatchState(state);
-    for (const [index, event] of state.eventLog.entries()) {
-      await this.appendMatchEvent(state.matchId, index + 1, event);
+    const client = await this.pool.connect();
+    try {
+      await client.query("begin");
+      await client.query(
+        `
+        insert into matches (id, room_id, seed, status, winner_id)
+        values ($1, $2, $3, $4, $5)
+        `,
+        [state.matchId, state.roomId, state.seed, state.phase, state.winnerId]
+      );
+      await client.query(
+        `
+        insert into match_snapshots (match_id, version, snapshot, updated_at)
+        values ($1, $2, $3::jsonb, now())
+        on conflict (match_id)
+        do update set version = excluded.version, snapshot = excluded.snapshot, updated_at = now()
+        `,
+        [state.matchId, state.version, JSON.stringify(state)]
+      );
+      for (const [index, event] of state.eventLog.entries()) {
+        await client.query(
+          `
+          insert into match_events (match_id, seq, event)
+          values ($1, $2, $3::jsonb)
+          `,
+          [state.matchId, index + 1, JSON.stringify(event)]
+        );
+      }
+      await client.query("commit");
+    } catch (error) {
+      await client.query("rollback").catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
     }
   }
 
   async saveMatchState(state: GameState): Promise<void> {
-    await this.pool.query(
-      `
-      update matches
-      set status = $2,
-          winner_id = $3,
-          updated_at = now()
-      where id = $1
-      `,
-      [state.matchId, state.phase, state.winnerId]
-    );
+    await this.saveMatchTransition(state, []);
+  }
 
-    await this.pool.query(
-      `
-      insert into match_snapshots (match_id, version, snapshot, updated_at)
-      values ($1, $2, $3::jsonb, now())
-      on conflict (match_id)
-      do update set version = excluded.version, snapshot = excluded.snapshot, updated_at = now()
-      `,
-      [state.matchId, state.version, JSON.stringify(state)]
-    );
+  async saveMatchTransition(
+    state: GameState,
+    events: ReadonlyArray<{ seq: number; event: MatchEvent }>
+  ): Promise<void> {
+    const client = await this.pool.connect();
+    try {
+      await client.query("begin");
+      await client.query(
+        `
+        update matches
+        set status = $2,
+            winner_id = $3,
+            updated_at = now()
+        where id = $1
+        `,
+        [state.matchId, state.phase, state.winnerId]
+      );
+      await client.query(
+        `
+        insert into match_snapshots (match_id, version, snapshot, updated_at)
+        values ($1, $2, $3::jsonb, now())
+        on conflict (match_id)
+        do update set version = excluded.version, snapshot = excluded.snapshot, updated_at = now()
+        `,
+        [state.matchId, state.version, JSON.stringify(state)]
+      );
+      for (const entry of events) {
+        await client.query(
+          `
+          insert into match_events (match_id, seq, event)
+          values ($1, $2, $3::jsonb)
+          `,
+          [state.matchId, entry.seq, JSON.stringify(entry.event)]
+        );
+      }
+      await client.query("commit");
+    } catch (error) {
+      await client.query("rollback").catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   async appendMatchEvent(matchId: string, seq: number, event: MatchEvent): Promise<void> {

@@ -2711,8 +2711,6 @@ function createOfficialScenarioSites(
   },
   tilesByCoord: Map<string, TileView>
 ): BoardSiteView[] {
-  const activeColorCount = Math.max(3, Math.min(input.playerCount, SCENARIO_COLOR_ORDER.length));
-  const activeColors = new Set<PlayerColor>(SCENARIO_COLOR_ORDER.slice(0, activeColorCount));
   const sites: BoardSiteView[] = [];
   let villageIndex = 0;
   let landingIndex = 0;
@@ -2724,12 +2722,16 @@ function createOfficialScenarioSites(
       case "village": {
         villageIndex += 1;
         const vertexId = resolveVillageSiteVertexId(tilesByCoord, siteSpec);
-        const edgeId = siteSpec.edgeRef ? resolveEdgeIdFromRef(tilesByCoord, siteSpec.edgeRef) : null;
+        const edgeIdForTokenLookup = siteSpec.edgeRef
+          ? resolveEdgeIdFromRef(tilesByCoord, siteSpec.edgeRef)
+          : null;
         const numberToken =
           siteSpec.numberToken ??
           [...tilesByCoord.values()].find(
             (tile) =>
-              (edgeId ? tile.edgeIds.includes(edgeId) : tile.vertexIds.includes(vertexId)) &&
+              (edgeIdForTokenLookup
+                ? tile.edgeIds.includes(edgeIdForTokenLookup)
+                : tile.vertexIds.includes(vertexId)) &&
               tile.token !== null &&
               tile.terrain !== "sea" &&
               tile.kind !== "sea"
@@ -2748,7 +2750,7 @@ function createOfficialScenarioSites(
           type: "village",
           scenarioId: "seafarers.cloth_for_catan",
           vertexId,
-          edgeId,
+          edgeId: null,
           numberToken,
           clothSupply: siteSpec.clothSupply ?? 5,
           initialClothSupply: siteSpec.initialClothSupply ?? 5
@@ -2756,9 +2758,6 @@ function createOfficialScenarioSites(
         break;
       }
       case "landing": {
-        if (siteSpec.color !== undefined && !activeColors.has(siteSpec.color)) {
-          break;
-        }
         const resolvedColor = siteSpec.color ?? SCENARIO_COLOR_ORDER[landingIndex] ?? null;
         landingIndex += 1;
         sites.push({
@@ -2771,9 +2770,6 @@ function createOfficialScenarioSites(
         break;
       }
       case "fortress": {
-        if (siteSpec.color !== undefined && !activeColors.has(siteSpec.color)) {
-          break;
-        }
         const resolvedColor = siteSpec.color ?? SCENARIO_COLOR_ORDER[fortressIndex] ?? null;
         fortressIndex += 1;
         sites.push({
@@ -3040,7 +3036,7 @@ export function createSeafarersScenarioFeatures(
   );
 
   for (const site of sites) {
-    if ((site.type === "village" && site.edgeId) || site.vertexId === "") {
+    if (site.vertexId === "") {
       continue;
     }
     const vertex = vertexById.get(site.vertexId);

@@ -784,6 +784,8 @@ export function createMatchState(input: {
   }
 
   applyScenarioSetup(state);
+  state.pirateOnFrame =
+    isPirateEnabled(state) && !state.board.tiles.some((tile) => tile.occupant === "pirate");
   reserveForgottenTribeDevelopmentCards(state);
   updatePirateBlocks(state);
 
@@ -959,6 +961,21 @@ function applyPirateIslandsScenarioSetup(state: GameState): void {
 
   const orderedPlayers = [...state.players].sort((left, right) => left.seatIndex - right.seatIndex);
 
+  const officialPlacements = getSeafarersInitialPlacements(
+    {
+      scenarioId: state.gameConfig.scenarioId,
+      boardSize: state.gameConfig.boardSize,
+      playerCount: state.players.length,
+      layoutMode: state.gameConfig.layoutMode
+    },
+    state.board.tiles,
+    state.board.vertices,
+    state.board.edges
+  );
+
+  const placedPlayerIds = new Set<string>();
+  const usedEdgeIds = new Set<string>();
+
   if (state.board.sites) {
     const fortressSites = state.board.sites.filter(
       (
@@ -978,126 +995,128 @@ function applyPirateIslandsScenarioSetup(state: GameState): void {
       }
     }
 
-    const usedFortressIds = new Set<string>();
-    const assignedFortressPlayerIds = new Set<string>();
+    type PirateLane = {
+      color: PlayerColor;
+      fortress: Extract<NonNullable<GeneratedBoard["sites"]>[number], { type: "fortress" }> | null;
+      landing: Extract<NonNullable<GeneratedBoard["sites"]>[number], { type: "landing" }> | null;
+      placement: (typeof officialPlacements)[number] | null;
+    };
+
+    const laneColors: PlayerColor[] = [];
+    const registerLaneColor = (color: PlayerColor | null | undefined) => {
+      if (color && !laneColors.includes(color)) {
+        laneColors.push(color);
+      }
+    };
+    for (const placement of officialPlacements) {
+      registerLaneColor(placement.color);
+    }
+    for (const fortress of fortressSites) {
+      registerLaneColor(fortress.fortressColor);
+    }
+    for (const landing of landingSites) {
+      registerLaneColor(landing.beachheadColor);
+    }
+
+    const lanes: PirateLane[] = laneColors.map((color) => ({
+      color,
+      fortress: fortressSites.find((site) => site.fortressColor === color) ?? null,
+      landing: landingSites.find((site) => site.beachheadColor === color) ?? null,
+      placement: officialPlacements.find((entry) => entry.color === color) ?? null
+    }));
+
+    const usedLaneIndices = new Set<number>();
+    const assignedLaneByPlayerId = new Map<string, PirateLane>();
+
+    // Pass 1: exact color-aligned lane match
     for (const player of orderedPlayers) {
-      const exact = fortressSites.find(
-        (site) => !usedFortressIds.has(site.id) && site.fortressColor === player.color
+      const exactIndex = lanes.findIndex(
+        (lane, index) => !usedLaneIndices.has(index) && lane.color === player.color
       );
-      if (exact) {
-        usedFortressIds.add(exact.id);
-        assignedFortressPlayerIds.add(player.id);
-        retainedSiteIds.add(exact.id);
+      if (exactIndex !== -1) {
+        usedLaneIndices.add(exactIndex);
+        assignedLaneByPlayerId.set(player.id, lanes[exactIndex]!);
       }
     }
+
+    // Pass 2: assign remaining complete lanes in deterministic order
+    for (const player of orderedPlayers) {
+      if (assignedLaneByPlayerId.has(player.id)) {
+        continue;
+      }
+      const fallbackIndex = lanes.findIndex((_, index) => !usedLaneIndices.has(index));
+      if (fallbackIndex === -1) {
+        break;
+      }
+      usedLaneIndices.add(fallbackIndex);
+      assignedLaneByPlayerId.set(player.id, lanes[fallbackIndex]!);
+    }
+
+    const usedFortressIds = new Set<string>();
+    const usedLandingIds = new Set<string>();
+    for (const player of orderedPlayers) {
+      const lane = assignedLaneByPlayerId.get(player.id);
+      if (!lane) {
+        continue;
+      }
+      if (lane.fortress) {
+        lane.fortress.fortressColor = player.color;
+        usedFortressIds.add(lane.fortress.id);
+        retainedSiteIds.add(lane.fortress.id);
+      }
+      if (lane.landing) {
+        lane.landing.beachheadColor = player.color;
+        usedLandingIds.add(lane.landing.id);
+        retainedSiteIds.add(lane.landing.id);
+      }
+    }
+
+    // Fallback for any uncolored generated sites (non-official/variable fallback)
     const remainingFortresses = fortressSites
       .filter((site) => !usedFortressIds.has(site.id))
       .sort((left, right) =>
         compareVerticesForScenarioSetup(getVertex(state, left.vertexId), getVertex(state, right.vertexId))
       );
-    for (const player of orderedPlayers) {
-      if (assignedFortressPlayerIds.has(player.id)) {
-        continue;
-      }
-      const fallback = remainingFortresses.shift();
-      if (!fallback) {
-        break;
-      }
-      fallback.fortressColor = player.color;
-      usedFortressIds.add(fallback.id);
-      assignedFortressPlayerIds.add(player.id);
-      retainedSiteIds.add(fallback.id);
-    }
-
-    const usedLandingIds = new Set<string>();
-    const assignedLandingPlayerIds = new Set<string>();
-    for (const player of orderedPlayers) {
-      const exact = landingSites.find(
-        (site) => !usedLandingIds.has(site.id) && site.beachheadColor === player.color
-      );
-      if (exact) {
-        usedLandingIds.add(exact.id);
-        assignedLandingPlayerIds.add(player.id);
-        retainedSiteIds.add(exact.id);
-      }
-    }
     const remainingLandings = landingSites
       .filter((site) => !usedLandingIds.has(site.id))
       .sort((left, right) =>
         compareVerticesForScenarioSetup(getVertex(state, left.vertexId), getVertex(state, right.vertexId))
       );
     for (const player of orderedPlayers) {
-      if (assignedLandingPlayerIds.has(player.id)) {
-        continue;
+      const lane = assignedLaneByPlayerId.get(player.id);
+      if (!lane?.fortress) {
+        const fallback = remainingFortresses.shift();
+        if (fallback) {
+          fallback.fortressColor = player.color;
+          usedFortressIds.add(fallback.id);
+          retainedSiteIds.add(fallback.id);
+        }
       }
-      const fallback = remainingLandings.shift();
-      if (!fallback) {
-        break;
+      if (!lane?.landing) {
+        const fallback = remainingLandings.shift();
+        if (fallback) {
+          fallback.beachheadColor = player.color;
+          usedLandingIds.add(fallback.id);
+          retainedSiteIds.add(fallback.id);
+        }
       }
-      fallback.beachheadColor = player.color;
-      usedLandingIds.add(fallback.id);
-      assignedLandingPlayerIds.add(player.id);
-      retainedSiteIds.add(fallback.id);
     }
 
     state.board.sites = state.board.sites.filter((site) => retainedSiteIds.has(site.id));
     const siteByVertexId = new Map(
       state.board.sites
-        .filter((site) => !(site.type === "village" && site.edgeId) && site.vertexId.length > 0)
+        .filter((site) => site.vertexId.length > 0)
         .map((site) => [site.vertexId, site])
     );
     for (const vertex of state.board.vertices) {
       vertex.site = siteByVertexId.get(vertex.id) ?? null;
     }
-  }
-
-  const officialPlacements = getSeafarersInitialPlacements(
-    {
-      scenarioId: state.gameConfig.scenarioId,
-      boardSize: state.gameConfig.boardSize,
-      playerCount: state.players.length,
-      layoutMode: state.gameConfig.layoutMode
-    },
-    state.board.tiles,
-    state.board.vertices,
-    state.board.edges
-  );
-  const usedPlacementIndices = new Set<number>();
-  const placedPlayerIds = new Set<string>();
-  const usedEdgeIds = new Set<string>();
-
-  if (officialPlacements.length > 0) {
-    for (const player of orderedPlayers) {
-      const matchIndex = officialPlacements.findIndex(
-        (placement, index) => !usedPlacementIndices.has(index) && placement.color === player.color
-      );
-      if (matchIndex === -1) {
-        continue;
-      }
-      const placement = officialPlacements[matchIndex]!;
-      usedPlacementIndices.add(matchIndex);
-      if (
-        isSettlementVertexOpen(state, placement.settlementVertexId, player.id) &&
-        !usedEdgeIds.has(placement.shipEdgeId) &&
-        getEdge(state, placement.shipEdgeId).ownerId === null
-      ) {
-        placeBuilding(state, player.id, placement.settlementVertexId, "settlement");
-        placeShip(state, player.id, placement.shipEdgeId, "ship");
-        usedEdgeIds.add(placement.shipEdgeId);
-        placedPlayerIds.add(player.id);
-      }
-    }
 
     for (const player of orderedPlayers) {
-      if (placedPlayerIds.has(player.id)) {
+      const placement = assignedLaneByPlayerId.get(player.id)?.placement ?? null;
+      if (!placement) {
         continue;
       }
-      const fallbackIndex = officialPlacements.findIndex((_, index) => !usedPlacementIndices.has(index));
-      if (fallbackIndex === -1) {
-        break;
-      }
-      const placement = officialPlacements[fallbackIndex]!;
-      usedPlacementIndices.add(fallbackIndex);
       if (
         isSettlementVertexOpen(state, placement.settlementVertexId, player.id) &&
         !usedEdgeIds.has(placement.shipEdgeId) &&
@@ -2040,6 +2059,7 @@ export function applyAction(state: GameState, playerId: string, action: ActionIn
   }
 
   const next = cloneState(state);
+  getPlayer(next, playerId);
   const pendingGoldSelection = next.pendingGoldSelections[0] ?? null;
   if (pendingGoldSelection) {
     if (action.type !== "choose_gold_resource" || pendingGoldSelection.playerId !== playerId) {
@@ -2216,6 +2236,7 @@ function handleInitialRoad(
     placeRoad(state, playerId, edgeId);
     maybeEstablishVillageTrade(state, playerId, edgeId);
   }
+  revealAdjacentFogTiles(state, playerId, edgeId);
   appendEvent(state, {
     type: "initial_road_placed",
     byPlayerId: playerId,
@@ -3936,10 +3957,9 @@ function maybeDeclareWinner(state: GameState): void {
     state.phase !== "setup_forward" &&
     state.phase !== "setup_reverse"
   ) {
-    const depletedVillageCount = (state.board.sites ?? []).filter(
-      (site) => site.type === "village" && site.clothSupply === 0
-    ).length;
-    if (depletedVillageCount >= 5) {
+    const villages = (state.board.sites ?? []).filter((site) => site.type === "village");
+    const remainingVillagesWithCloth = villages.filter((site) => site.clothSupply > 0).length;
+    if (villages.length > 0 && remainingVillagesWithCloth < 4) {
       const playerCount = Math.max(1, state.players.length);
       const winningPlayer = [...state.players].sort((left, right) => {
         const pointDelta = getVictoryPoints(state, right.id) - getVictoryPoints(state, left.id);
@@ -5809,13 +5829,7 @@ function getWonderMarkerVertexIds(
 function syncVertexSite(state: GameState, site: NonNullable<GameState["board"]["sites"]>[number]): void {
   if (site.vertexId) {
     const vertex = getVertex(state, site.vertexId);
-    if (site.type === "village" && site.edgeId) {
-      if (vertex.site?.id === site.id) {
-        vertex.site = null;
-      }
-    } else {
-      vertex.site = cloneBoardSite(site);
-    }
+    vertex.site = cloneBoardSite(site);
   }
   if (!state.board.sites) {
     state.board.sites = [cloneBoardSite(site)];
@@ -5952,9 +5966,7 @@ function canRobberOccupyTile(state: GameState, tileId: string): boolean {
   }
   if (state.gameConfig.scenarioId === "seafarers.cloth_for_catan") {
     return !(state.board.sites ?? []).some(
-      (site) =>
-        site.type === "village" &&
-        (tile.vertexIds.includes(site.vertexId) || (!!site.edgeId && tile.edgeIds.includes(site.edgeId)))
+      (site) => site.type === "village" && tile.vertexIds.includes(site.vertexId)
     );
   }
   return true;
@@ -6243,118 +6255,6 @@ function getPirateIslandsHomeCoastalBuildingVertexIds(
   });
 }
 
-function collectShipAllowedVertexDistances(
-  state: GameState,
-  startVertexIds: readonly string[]
-): Map<string, number> {
-  const queue = [...new Set(startVertexIds)];
-  const distances = new Map<string, number>();
-  for (const vertexId of queue) {
-    distances.set(vertexId, 0);
-  }
-
-  while (queue.length > 0) {
-    const vertexId = queue.shift();
-    if (!vertexId) {
-      continue;
-    }
-    const distance = distances.get(vertexId);
-    if (distance === undefined) {
-      continue;
-    }
-    for (const edgeId of getVertex(state, vertexId).edgeIds) {
-      const edge = getEdge(state, edgeId);
-      if (edge.shipAllowed !== true) {
-        continue;
-      }
-      const neighborVertexId = edge.vertexIds[0] === vertexId ? edge.vertexIds[1] : edge.vertexIds[0];
-      if (distances.has(neighborVertexId)) {
-        continue;
-      }
-      distances.set(neighborVertexId, distance + 1);
-      queue.push(neighborVertexId);
-    }
-  }
-
-  return distances;
-}
-
-function isEdgeOnShortestShipVertexPath(
-  leftVertexId: string,
-  rightVertexId: string,
-  distanceFromStart: Map<string, number>,
-  distanceToTarget: Map<string, number>,
-  bestDistance: number
-): boolean {
-  const leftFromStart = distanceFromStart.get(leftVertexId);
-  const rightFromStart = distanceFromStart.get(rightVertexId);
-  const leftToTarget = distanceToTarget.get(leftVertexId);
-  const rightToTarget = distanceToTarget.get(rightVertexId);
-  return (
-    (leftFromStart !== undefined &&
-      rightToTarget !== undefined &&
-      leftFromStart + 1 + rightToTarget === bestDistance) ||
-    (rightFromStart !== undefined &&
-      leftToTarget !== undefined &&
-      rightFromStart + 1 + leftToTarget === bestDistance)
-  );
-}
-
-function getPirateIslandsCandidateRouteEdgeIds(state: GameState, playerId: string): Set<string> {
-  if (state.gameConfig.scenarioId !== "seafarers.pirate_islands") {
-    return new Set<string>();
-  }
-
-  const homeIslandId = getPirateIslandsHomeIslandId(state);
-  const landingVertexId = getPirateIslandsLandingVertexId(state, playerId);
-  const fortressVertexId = getPirateIslandsFortressVertexId(state, playerId);
-  if (!homeIslandId || !landingVertexId || !fortressVertexId) {
-    return new Set<string>();
-  }
-
-  const homeBuildingVertexIds = getPirateIslandsHomeCoastalBuildingVertexIds(state, playerId, homeIslandId);
-  if (homeBuildingVertexIds.length === 0) {
-    return new Set<string>();
-  }
-
-  const distanceFromHome = collectShipAllowedVertexDistances(state, homeBuildingVertexIds);
-  const distanceFromLanding = collectShipAllowedVertexDistances(state, [landingVertexId]);
-  const distanceFromFortress = collectShipAllowedVertexDistances(state, [fortressVertexId]);
-  const bestHomeToLanding = distanceFromHome.get(landingVertexId);
-  const bestLandingToFortress = distanceFromLanding.get(fortressVertexId);
-  if (bestHomeToLanding === undefined || bestLandingToFortress === undefined) {
-    return new Set<string>();
-  }
-
-  const candidateEdgeIds = new Set<string>();
-  for (const edge of state.board.edges) {
-    if (edge.shipAllowed !== true) {
-      continue;
-    }
-    const [leftVertexId, rightVertexId] = edge.vertexIds;
-    if (
-      isEdgeOnShortestShipVertexPath(
-        leftVertexId,
-        rightVertexId,
-        distanceFromHome,
-        distanceFromLanding,
-        bestHomeToLanding
-      ) ||
-      isEdgeOnShortestShipVertexPath(
-        leftVertexId,
-        rightVertexId,
-        distanceFromLanding,
-        distanceFromFortress,
-        bestLandingToFortress
-      )
-    ) {
-      candidateEdgeIds.add(edge.id);
-    }
-  }
-
-  return candidateEdgeIds;
-}
-
 function isOwnedShipRouteEdgeByPlayer(state: GameState, playerId: string, edgeId: string): boolean {
   const edge = getEdge(state, edgeId);
   return (
@@ -6369,14 +6269,20 @@ function collectPirateIslandsRelevantEdgeIds(
   additionalEdgeId?: string,
   removedEdgeId?: string
 ): string[] {
-  const candidateEdgeIds = getPirateIslandsCandidateRouteEdgeIds(state, playerId);
+  if (state.gameConfig.scenarioId !== "seafarers.pirate_islands") {
+    return [];
+  }
+
   const relevantEdgeIds: string[] = [];
-  for (const edgeId of candidateEdgeIds) {
-    if (edgeId === removedEdgeId) {
+  for (const edge of state.board.edges) {
+    if (edge.id === removedEdgeId) {
       continue;
     }
-    if (edgeId === additionalEdgeId || isOwnedShipRouteEdgeByPlayer(state, playerId, edgeId)) {
-      relevantEdgeIds.push(edgeId);
+    if (
+      (edge.id === additionalEdgeId && edge.shipAllowed === true) ||
+      isOwnedShipRouteEdgeByPlayer(state, playerId, edge.id)
+    ) {
+      relevantEdgeIds.push(edge.id);
     }
   }
   return relevantEdgeIds;
@@ -6503,11 +6409,12 @@ function analyzePirateIslandsRelevantRoute(
   }
 
   const homeEndpointVertexIds = oddVertexIds.filter((vertexId) => homeBuildingVertexIdSet.has(vertexId));
-  if (homeEndpointVertexIds.length !== 1) {
+  if (homeEndpointVertexIds.length === 0) {
     return null;
   }
 
-  const homeStartVertexId = homeEndpointVertexIds[0]!;
+  const homeStartVertexId =
+    homeEndpointVertexIds.find((vertexId) => vertexId !== fortressVertexId) ?? homeEndpointVertexIds[0]!;
   if (vertexDegreeById.has(fortressVertexId) && !oddVertexIds.includes(fortressVertexId)) {
     return null;
   }

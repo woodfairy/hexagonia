@@ -76,7 +76,7 @@ export function isLayoutMode(value: unknown): value is LayoutMode {
 }
 
 export function isScenarioId(value: unknown): value is ScenarioId {
-  return typeof value === "string" && value in SCENARIO_CATALOG;
+  return typeof value === "string" && Object.prototype.hasOwnProperty.call(SCENARIO_CATALOG, value);
 }
 
 export function getScenarioCatalogEntry(scenarioId: ScenarioId): ScenarioCatalogEntry {

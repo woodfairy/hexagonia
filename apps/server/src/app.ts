@@ -197,7 +197,11 @@ export async function createApp(config: AppConfig): Promise<FastifyInstance> {
     hook: "onRequest"
   });
 
-  await app.register(websocket);
+  await app.register(websocket, {
+    options: {
+      maxPayload: 64 * 1024
+    }
+  });
 
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof z.ZodError) {
@@ -843,7 +847,9 @@ export async function createApp(config: AppConfig): Promise<FastifyInstance> {
     });
 
     socket.on("close", () => {
-      void hub.unregisterConnection(context);
+      void hub.unregisterConnection(context).catch((error) => {
+        app.log.warn({ error, userId: user.id }, "failed to clean up closed websocket connection");
+      });
     });
   });
 
@@ -1094,7 +1100,11 @@ function sendSocketJson(socket: { readyState: number; send(data: string): void }
     return;
   }
 
-  socket.send(JSON.stringify(payload));
+  try {
+    socket.send(JSON.stringify(payload));
+  } catch {
+    // Socket closed concurrently while delivering error/pong frame.
+  }
 }
 
 export function toGameConfigPatch(body: z.infer<typeof roomSettingsSchema>): RoomGameConfigPatch {

@@ -5,6 +5,7 @@ import { Database } from "./db.js";
 export interface RoomLifecycleRealtimeBridge {
   broadcastRoom(room: RoomDetails): Promise<void>;
   terminateMatch(matchId: string, reason: ErrorDescriptor): void;
+  runWithMatchLock<T>(matchId: string, fn: () => Promise<T>): Promise<T>;
 }
 
 export class RoomLifecycleService {
@@ -14,8 +15,10 @@ export class RoomLifecycleService {
   ) {}
 
   async resetMatchToRoom(matchId: string, reason: ErrorDescriptor): Promise<RoomDetails | null> {
-    this.realtime.terminateMatch(matchId, reason);
-    const deleted = await this.db.deleteMatch(matchId);
+    const deleted = await this.realtime.runWithMatchLock(matchId, async () => {
+      this.realtime.terminateMatch(matchId, reason);
+      return this.db.deleteMatch(matchId);
+    });
     if (!deleted) {
       return null;
     }

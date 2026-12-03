@@ -97,6 +97,7 @@ class InMemoryRealtimeDatabase implements RealtimeHubDatabase {
   saveDelayMs = 0;
   inFlightSaves = 0;
   maxInFlightSaves = 0;
+  failNextTransition = false;
 
   async getRoom(_roomId: string): Promise<RoomDetails | null> {
     return null;
@@ -108,6 +109,13 @@ class InMemoryRealtimeDatabase implements RealtimeHubDatabase {
   }
 
   async saveMatchState(state: GameState): Promise<void> {
+    await this.saveMatchTransition(state, []);
+  }
+
+  async saveMatchTransition(
+    state: GameState,
+    events: ReadonlyArray<{ seq: number; event: MatchEvent }>
+  ): Promise<void> {
     this.inFlightSaves += 1;
     if (this.inFlightSaves > this.maxInFlightSaves) {
       this.maxInFlightSaves = this.inFlightSaves;
@@ -117,18 +125,21 @@ class InMemoryRealtimeDatabase implements RealtimeHubDatabase {
       if (this.saveDelayMs > 0) {
         await new Promise((resolve) => setTimeout(resolve, this.saveDelayMs));
       }
+      if (this.failNextTransition) {
+        this.failNextTransition = false;
+        throw new Error("Simulated transactional DB write failure");
+      }
       this.matches.set(state.matchId, structuredClone(state));
+      for (const entry of events) {
+        this.persistedEvents.push({
+          matchId: state.matchId,
+          seq: entry.seq,
+          event: structuredClone(entry.event)
+        });
+      }
     } finally {
       this.inFlightSaves -= 1;
     }
-  }
-
-  async appendMatchEvent(matchId: string, seq: number, event: MatchEvent): Promise<void> {
-    this.persistedEvents.push({
-      matchId,
-      seq,
-      event: structuredClone(event)
-    });
   }
 }
 
@@ -624,6 +635,189 @@ describe("RealtimeHub", () => {
     assert.equal(results[1]?.status, "fulfilled");
     assert.equal(db.matches.get(state.matchId)?.phase, "turn_action");
   });
+
+  it("rejects non-member applyMatchAction (including decline_trade_offer on an open trade)", async () => {
+    const db = new InMemoryRealtimeDatabase();
+    const hub = new RealtimeHub(db, silentLogger);
+    const state = createBaseMatch("match-auth-decline");
+    state.phase = "turn_action";
+    state.setupState = null;
+    state.currentPlayerIndex = 0;
+    state.turn = 3;
+    state.dice = [2, 4];
+    state.players[0]!.resources = { brick: 2, lumber: 0, ore: 0, grain: 0, wool: 0 };
+
+    const withTrade = applyAction(state, "p1", {
+      type: "create_trade_offer",
+      toPlayerId: null,
+      give: { brick: 1, lumber: 0, ore: 0, grain: 0, wool: 0 },
+      want: { brick: 0, lumber: 1, ore: 0, grain: 0, wool: 0 }
+    });
+    const tradeId = withTrade.tradeOffers[0]!.id;
+    const versionBefore = withTrade.version;
+    db.matches.set(withTrade.matchId, structuredClone(withTrade));
+
+    await assert.rejects(
+      () =>
+        hub.applyMatchAction("outsider-user", withTrade.matchId, {
+          type: "decline_trade_offer",
+          tradeId
+        }),
+      (error: unknown) => (error as { errorCode?: string })?.errorCode === "match.player_not_in_match"
+    );
+
+    assert.equal(db.matches.get(withTrade.matchId)?.version, versionBefore);
+    assert.equal(db.persistedEvents.length, 0);
+  });
+
+  it("prevents racing non-member subscribeMatch from crashing broadcast or leaking snapshots", async () => {
+    const db = new InMemoryRealtimeDatabase();
+    db.saveDelayMs = 25;
+    const hub = new RealtimeHub(db, silentLogger);
+    const users = createTestUsers();
+    const outsider: AuthUser = { id: "outsider", username: "Mallory", role: "user", locale: "en" };
+
+    // Test both a normal turn_roll match and a New World scenario_setup match
+    const normalState = createBaseMatch("match-sub-race-normal");
+    normalState.phase = "turn_roll";
+    normalState.setupState = null;
+    normalState.currentPlayerIndex = 0;
+    normalState.turn = 1;
+    normalState.randomState = findRandomStateForTotal(8);
+    db.matches.set(normalState.matchId, structuredClone(normalState));
+
+    const p1Socket = new MockSocket();
+    const p2Socket = new MockSocket();
+    const outsiderSocket = new MockSocket();
+    const p1Ctx = hub.registerConnection(p1Socket, users[0]!);
+    const p2Ctx = hub.registerConnection(p2Socket, users[1]!);
+    const outsiderCtx = hub.registerConnection(outsiderSocket, outsider);
+    await hub.subscribeMatch(p1Ctx, normalState.matchId);
+    await hub.subscribeMatch(p2Ctx, normalState.matchId);
+    p1Socket.clear();
+    p2Socket.clear();
+
+    await Promise.all([
+      hub.applyMatchAction("p1", normalState.matchId, { type: "roll_dice" }),
+      hub.subscribeMatch(outsiderCtx, normalState.matchId)
+    ]);
+
+    assert.equal(
+      p1Socket.sentMessages.some((message) => message.type === "match.snapshot"),
+      true
+    );
+    assert.equal(
+      p2Socket.sentMessages.some((message) => message.type === "match.snapshot"),
+      true
+    );
+    assert.equal(
+      outsiderSocket.sentMessages.some((message) => message.type === "match.snapshot"),
+      false
+    );
+    assert.equal(
+      outsiderSocket.sentMessages.some(
+        (message) => message.type === "match.error" && message.errorCode === "match.player_not_in_match"
+      ),
+      true
+    );
+
+    const newWorldState = createMatchState({
+      matchId: "match-sub-race-setup",
+      roomId: "room-2",
+      seed: "nw-secret-seed",
+      gameConfig: createGameConfig({
+        rulesFamily: "seafarers",
+        scenarioId: "seafarers.new_world",
+        scenarioOptions: { newWorldScenarioSetupEnabled: true },
+        startingPlayer: { mode: "manual", seatIndex: 0 }
+      }),
+      players: users.map((user, index) => ({
+        id: user.id,
+        username: user.username,
+        color: PLAYER_COLORS[index]!,
+        seatIndex: index
+      }))
+    });
+    assert.equal(newWorldState.phase, "scenario_setup");
+    db.matches.set(newWorldState.matchId, structuredClone(newWorldState));
+
+    const nwOutsiderSocket = new MockSocket();
+    const nwOutsiderCtx = hub.registerConnection(nwOutsiderSocket, outsider);
+    const nwP1Socket = new MockSocket();
+    const nwP1Ctx = hub.registerConnection(nwP1Socket, users[0]!);
+    await hub.subscribeMatch(nwP1Ctx, newWorldState.matchId);
+
+    const editableTileId = newWorldState.board.tiles[0]!.id;
+    assert.ok(editableTileId);
+    await Promise.all([
+      hub.applyMatchAction("p1", newWorldState.matchId, {
+        type: "scenario_setup_place_tile",
+        tileId: editableTileId,
+        terrain: "brick"
+      }),
+      hub.subscribeMatch(nwOutsiderCtx, newWorldState.matchId)
+    ]);
+
+    assert.equal(
+      nwOutsiderSocket.sentMessages.some((message) => message.type === "match.snapshot"),
+      false
+    );
+    assert.equal(
+      nwOutsiderSocket.sentMessages.some(
+        (message) => message.type === "match.error" && message.errorCode === "match.player_not_in_match"
+      ),
+      true
+    );
+  });
+
+  it("keeps DB and activeMatches consistent when transactional persistence fails", async () => {
+    const db = new InMemoryRealtimeDatabase();
+    const hub = new RealtimeHub(db, silentLogger);
+    const state = createBaseMatch("match-atomic-fail");
+    state.phase = "turn_roll";
+    state.setupState = null;
+    state.currentPlayerIndex = 0;
+    state.turn = 1;
+    state.randomState = findRandomStateForTotal(8);
+    db.matches.set(state.matchId, structuredClone(state));
+
+    db.failNextTransition = true;
+    await assert.rejects(() => hub.applyMatchAction("p1", state.matchId, { type: "roll_dice" }));
+
+    assert.equal(db.matches.get(state.matchId)?.phase, "turn_roll");
+    assert.equal(db.persistedEvents.length, 0);
+
+    // Next attempt succeeds cleanly from the unchanged pre-failure state
+    await hub.applyMatchAction("p1", state.matchId, { type: "roll_dice" });
+    assert.equal(db.matches.get(state.matchId)?.phase, "turn_action");
+  });
+
+  it("serializes runWithMatchLock termination against in-flight actions so deleted matches are never resurrected", async () => {
+    const db = new InMemoryRealtimeDatabase();
+    db.saveDelayMs = 25;
+    const hub = new RealtimeHub(db, silentLogger);
+    const state = createBaseMatch("match-terminate-race");
+    state.phase = "turn_roll";
+    state.setupState = null;
+    state.currentPlayerIndex = 0;
+    state.turn = 1;
+    state.randomState = findRandomStateForTotal(8);
+    db.matches.set(state.matchId, structuredClone(state));
+
+    await Promise.all([
+      hub.applyMatchAction("p1", state.matchId, { type: "roll_dice" }),
+      hub.runWithMatchLock(state.matchId, async () => {
+        hub.terminateMatch(state.matchId, { errorCode: "match.terminated.admin_deleted" });
+        db.matches.delete(state.matchId);
+      })
+    ]);
+
+    assert.equal(db.matches.has(state.matchId), false);
+    await assert.rejects(
+      () => hub.applyMatchAction("p1", state.matchId, { type: "end_turn" }),
+      (error: unknown) => (error as { errorCode?: string })?.errorCode === "match.not_found"
+    );
+  });
 });
 
 describe("room settings schema and game config merging", () => {
@@ -697,5 +891,34 @@ describe("room settings schema and game config merging", () => {
       }).success,
       false
     );
+  });
+
+  it("cleanly switches back to base rulesFamily without leaking Seafarers expansions or VP, and rejects prototype scenarioId keys", () => {
+    const seafarersRoom = mergeRoomGameConfig(createRoomGameConfig(), {
+      scenarioId: "seafarers.fog_islands"
+    });
+    assert.equal(seafarersRoom.rulesFamily, "seafarers");
+    assert.equal(seafarersRoom.scenarioOptions.victoryPointsToWin, 12);
+
+    const switchedByFamilyAlone = mergeRoomGameConfig(seafarersRoom, {
+      rulesFamily: "base"
+    });
+    assert.equal(switchedByFamilyAlone.rulesFamily, "base");
+    assert.equal(switchedByFamilyAlone.scenarioId, "base.standard");
+    assert.deepEqual(switchedByFamilyAlone.enabledExpansions, []);
+    assert.equal(switchedByFamilyAlone.scenarioOptions.victoryPointsToWin, 10);
+
+    const switchedWithStaleScenario = mergeRoomGameConfig(createRoomGameConfig(), {
+      rulesFamily: "base",
+      scenarioId: "seafarers.fog_islands"
+    });
+    assert.equal(switchedWithStaleScenario.rulesFamily, "base");
+    assert.equal(switchedWithStaleScenario.scenarioId, "base.standard");
+    assert.deepEqual(switchedWithStaleScenario.enabledExpansions, []);
+    assert.equal(switchedWithStaleScenario.scenarioOptions.victoryPointsToWin, 10);
+
+    for (const protoKey of ["toString", "constructor", "valueOf", "__proto__"]) {
+      assert.equal(roomSettingsSchema.safeParse({ scenarioId: protoKey }).success, false);
+    }
   });
 });

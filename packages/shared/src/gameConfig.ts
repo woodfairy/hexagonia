@@ -200,28 +200,16 @@ function toSeatContext(seatsOrPlayerCount: RoomGameConfigSeat[] | number): RoomG
   }));
 }
 
-function resolveDefaultScenarioId(
-  rulesFamily: RulesFamily,
-  enabledExpansions: ExpansionId[]
-): ScenarioId {
-  if (rulesFamily === "seafarers" || enabledExpansions.includes("seafarers")) {
-    return DEFAULT_SEAFARERS_SCENARIO_ID;
-  }
-
-  return DEFAULT_BASE_SCENARIO_ID;
-}
-
 function ensureScenarioFamilyCompatibility(
   rulesFamily: RulesFamily,
-  scenarioId: ScenarioId,
-  enabledExpansions: ExpansionId[]
+  scenarioId: ScenarioId
 ): ScenarioId {
   const scenario = getScenarioCatalogEntry(scenarioId);
   if (scenario.rulesFamily === rulesFamily) {
     return scenarioId;
   }
 
-  return resolveDefaultScenarioId(rulesFamily, enabledExpansions);
+  return rulesFamily === "seafarers" ? DEFAULT_SEAFARERS_SCENARIO_ID : DEFAULT_BASE_SCENARIO_ID;
 }
 
 function resolveEffectiveRulesFamily(
@@ -288,14 +276,18 @@ export function normalizeGameConfig(value: unknown): GameConfig {
       : resolveEffectiveRulesFamily(candidate.rulesFamily, enabledExpansions);
   const requestedScenarioId = isScenarioId(candidate.scenarioId)
     ? candidate.scenarioId
-    : resolveDefaultScenarioId(rulesFamily, enabledExpansions);
-  const scenarioId = ensureScenarioFamilyCompatibility(
-    rulesFamily,
-    requestedScenarioId,
-    enabledExpansions
-  );
+    : rulesFamily === "seafarers"
+      ? DEFAULT_SEAFARERS_SCENARIO_ID
+      : DEFAULT_BASE_SCENARIO_ID;
+  const scenarioId = ensureScenarioFamilyCompatibility(rulesFamily, requestedScenarioId);
   const scenario = getScenarioCatalogEntry(scenarioId);
   const layoutMode = resolveEffectiveLayoutMode(candidate, scenarioId);
+  const resolvedEnabledExpansions =
+    scenario.rulesFamily === "base"
+      ? enabledExpansions.filter((expansion) => expansion !== "seafarers")
+      : enabledExpansions.length > 0
+        ? enabledExpansions
+        : [...scenario.enabledExpansions];
 
   return {
     rulesFamily,
@@ -327,10 +319,7 @@ export function normalizeGameConfig(value: unknown): GameConfig {
         DEFAULT_GAME_CONFIG.startingPlayer.seatIndex
       )
     },
-    enabledExpansions:
-      enabledExpansions.length > 0
-        ? enabledExpansions
-        : [...scenario.enabledExpansions]
+    enabledExpansions: resolvedEnabledExpansions
   };
 }
 
@@ -357,7 +346,10 @@ export function createRoomGameConfig(overrides?: Partial<RoomGameConfig>): RoomG
   return mergeRoomGameConfig(DEFAULT_ROOM_GAME_CONFIG, overrides ?? {});
 }
 
-export function mergeGameConfig(base: GameConfig, patch: Partial<GameConfigPatch>): GameConfig {
+function buildMergedConfigInput(
+  base: GameConfig,
+  patch: Partial<GameConfigPatch>
+) {
   const inferredScenario =
     patch.scenarioId && isScenarioId(patch.scenarioId)
       ? getScenarioCatalogEntry(patch.scenarioId)
@@ -365,74 +357,71 @@ export function mergeGameConfig(base: GameConfig, patch: Partial<GameConfigPatch
   const nextRulesFamily =
     patch.rulesFamily ??
     (inferredScenario ? inferredScenario.rulesFamily : base.rulesFamily);
-  const nextEnabledExpansions =
-    patch.enabledExpansions ??
-    (inferredScenario ? [...inferredScenario.enabledExpansions] : base.enabledExpansions);
+  const compatibleInferredScenario =
+    inferredScenario && inferredScenario.rulesFamily === nextRulesFamily ? inferredScenario : null;
   const baseScenario = getScenarioCatalogEntry(base.scenarioId);
+  const targetScenario =
+    compatibleInferredScenario ??
+    (nextRulesFamily !== base.rulesFamily
+      ? getScenarioCatalogEntry(
+          nextRulesFamily === "seafarers"
+            ? DEFAULT_SEAFARERS_SCENARIO_ID
+            : DEFAULT_BASE_SCENARIO_ID
+        )
+      : baseScenario);
+  const nextEnabledExpansions =
+    patch.enabledExpansions !== undefined
+      ? patch.enabledExpansions
+      : nextRulesFamily === "base"
+        ? base.enabledExpansions.filter((expansion) => expansion !== "seafarers")
+        : compatibleInferredScenario
+          ? [...compatibleInferredScenario.enabledExpansions]
+          : nextRulesFamily === "seafarers"
+            ? base.enabledExpansions.includes("seafarers")
+              ? base.enabledExpansions
+              : [...targetScenario.enabledExpansions]
+            : base.enabledExpansions;
   const mergedScenarioOptions: Partial<ScenarioOptions> = {
     ...base.scenarioOptions,
     ...(patch.scenarioOptions ?? {})
   };
   if (
-    inferredScenario &&
-    inferredScenario.id !== base.scenarioId &&
+    targetScenario.id !== base.scenarioId &&
     patch.scenarioOptions?.victoryPointsToWin === undefined &&
     base.scenarioOptions.victoryPointsToWin === baseScenario.defaultVictoryPointsToWin
   ) {
-    mergedScenarioOptions.victoryPointsToWin = inferredScenario.defaultVictoryPointsToWin;
+    mergedScenarioOptions.victoryPointsToWin = targetScenario.defaultVictoryPointsToWin;
   }
 
-  return normalizeGameConfig({
+  return {
     ...base,
     ...patch,
     rulesFamily: nextRulesFamily,
+    scenarioId: compatibleInferredScenario
+      ? compatibleInferredScenario.id
+      : nextRulesFamily !== base.rulesFamily
+        ? targetScenario.id
+        : base.scenarioId,
     scenarioOptions: mergedScenarioOptions,
     startingPlayer: {
       ...base.startingPlayer,
       ...(patch.startingPlayer ?? {})
     },
     enabledExpansions: nextEnabledExpansions
-  });
+  };
+}
+
+export function mergeGameConfig(base: GameConfig, patch: Partial<GameConfigPatch>): GameConfig {
+  return normalizeGameConfig(buildMergedConfigInput(base, patch));
 }
 
 export function mergeRoomGameConfig(
   base: RoomGameConfig,
   patch: Partial<RoomGameConfigPatch>
 ): RoomGameConfig {
-  const inferredScenario =
-    patch.scenarioId && isScenarioId(patch.scenarioId)
-      ? getScenarioCatalogEntry(patch.scenarioId)
-      : null;
-  const nextRulesFamily =
-    patch.rulesFamily ??
-    (inferredScenario ? inferredScenario.rulesFamily : base.rulesFamily);
-  const nextEnabledExpansions =
-    patch.enabledExpansions ??
-    (inferredScenario ? [...inferredScenario.enabledExpansions] : base.enabledExpansions);
-  const baseScenario = getScenarioCatalogEntry(base.scenarioId);
-  const mergedScenarioOptions: Partial<ScenarioOptions> = {
-    ...base.scenarioOptions,
-    ...(patch.scenarioOptions ?? {})
-  };
-  if (
-    inferredScenario &&
-    inferredScenario.id !== base.scenarioId &&
-    patch.scenarioOptions?.victoryPointsToWin === undefined &&
-    base.scenarioOptions.victoryPointsToWin === baseScenario.defaultVictoryPointsToWin
-  ) {
-    mergedScenarioOptions.victoryPointsToWin = inferredScenario.defaultVictoryPointsToWin;
-  }
-
   return normalizeRoomGameConfig({
-    ...base,
-    ...patch,
-    rulesFamily: nextRulesFamily,
-    scenarioOptions: mergedScenarioOptions,
-    startingPlayer: {
-      ...base.startingPlayer,
-      ...(patch.startingPlayer ?? {})
-    },
-    enabledExpansions: nextEnabledExpansions
+    ...buildMergedConfigInput(base, patch),
+    ...(patch.rulesPreset !== undefined ? { rulesPreset: patch.rulesPreset } : { rulesPreset: base.rulesPreset })
   });
 }
 
