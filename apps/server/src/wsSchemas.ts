@@ -309,7 +309,7 @@ export const actionIntentSchema = rawActionIntentSchema
   })
   .transform((action): ActionIntent => stripUndefinedEntries(action) as ActionIntent);
 
-export const clientMessageSchema = z.discriminatedUnion("type", [
+const rawClientMessageSchema = z.discriminatedUnion("type", [
   z
     .object({
       type: z.literal("room.subscribe"),
@@ -320,6 +320,12 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
     .object({
       type: z.literal("match.reconnect"),
       matchId: idSchema
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("match.unsubscribe"),
+      matchId: idSchema.optional()
     })
     .strict(),
   z
@@ -336,6 +342,10 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
     })
     .strict()
 ]);
+
+export const clientMessageSchema = rawClientMessageSchema.transform(
+  (message): ClientMessage => stripUndefinedEntries(message) as ClientMessage
+);
 
 export function extractRawActionType(parsed: unknown): string | undefined {
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
@@ -373,7 +383,7 @@ const _assertActionIntentSchemaExact: AssertExact<
   ActionIntent
 > = true;
 const _assertClientMessageSchemaExact: AssertExact<
-  z.infer<typeof clientMessageSchema>,
+  StripUndefinedProps<z.infer<typeof rawClientMessageSchema>>,
   ClientMessage
 > = true;
 void _assertActionIntentSchemaExact;

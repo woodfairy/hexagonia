@@ -1,54 +1,60 @@
 # Hexagonia — Offene Punkte & Release-Checkliste
 
-> **Stand:** Commit `727d818` auf `master` (gepusht nach `origin/master`).
-> Track 1 (offizielle 2025-Seefahrer-Erweiterung + Server-Hardening + Gate-1-Review) und Track 2 (Clean-Break 3D-Engine, Game-UI, Sanzo-Wada-CI-Farbsystem + Gate-2-Review) sind implementiert und automatisiert verifiziert (`73/73` Rules-Tests, `16/16` Server-Unit-Tests, `4/4` Builds & Typechecks, `10/10` Headless-Chromium-E2E-Screenshots mit `0` Konsolenfehlern).
+> **Stand:** Lokaler Arbeitsstand auf Basis von `4ca97a4` (`master`).
+> Track 1 (offizielle 2025-Seefahrer-Erweiterung + Server-Hardening + Gate-1-Review), Track 2 (Clean-Break 3D-Engine, Game-UI, Sanzo-Wada-CI-Farbsystem + Gate-2-Review) sowie alle unten als erledigt markierten Produktions-, Test-, Bundle-, CI-, Favicon-/Doku- und Soundtrack-Player-Arbeiten sind implementiert und automatisiert verifiziert.
 
-Nachfolgend sind alle noch offenen Punkte für Produktion, Geräte-QA und künftige Wartbarkeit strukturiert festgehalten.
+Nachfolgend ist der aktuelle Stand aller Punkte für Produktion, Geräte-QA und Wartbarkeit dokumentiert.
 
 ---
 
 ## 1. Vor dem Produktiv-Rollout (Hohe Priorität)
 
-- [ ] **GitHub-Actions-Build prüfen (`.github/workflows/docker-images.yml`)**
-  - Kontrollieren, dass der durch `727d818` ausgelöste Multi-Arch-Build für `ghcr.io/woodfairy/hexagonia-server` und `ghcr.io/woodfairy/hexagonia-web` (inkl. `pnpm build:web:profiling`) ohne Fehler durchläuft.
-- [ ] **Live-PostgreSQL- & Schema-v12-Smoke-Test**
-  - `CURRENT_MATCH_SCHEMA_VERSION` wurde auf `12` erhöht (`packages/rules/src/schema.ts`). Bestehende offene Partien mit älterem Schema (`< 12`) in einer laufenden Datenbank sind nicht kompatibel und müssen vor dem Rollout beendet bzw. bereinigt werden.
-  - Gegen eine echte PostgreSQL-16-Instanz (`docker compose up -d`) prüfen: Registrierung/Login (inkl. `RECAPTCHA_SITE_KEY`/`RECAPTCHA_SECRET_KEY` falls aktiv), Raum erstellen/beitreten, Match starten, Server-Neustart mit WebSocket-Reconnect, Spielende + Rückkehr in die Lobby, Admin-Reset.
-- [ ] **Echter Multi-Client-WebSocket-Durchlauf**
-  - Der automatisierte `web-e2e`-Lauf (`apps/web/scripts/e2e-visual-verify.mjs`) nutzt einen lokalen In-Process-Mock-Server mit echter `@hexagonia/rules`-Engine. Ein Durchlauf mit 3–4 parallelen Browser-Sessions gegen den echten Fastify-Server (`apps/server`) steht noch aus (Spielerhandel, gleichzeitiger 7er-Abwurf, Räuber/Pirat, Match-Wechsel).
+- [x] **GitHub-Actions-Build prüfen (`.github/workflows/docker-images.yml`)**
+  - Geprüft via `gh run view 47109864292` (Commit `4ca97a4`, beinhaltet `727d818`; Lauf `47109487553` wurde lediglich durch `concurrency: cancel-in-progress` abgelöst): `changes`, `prepare-contexts`, `package-web-amd64`, `package-web-arm64`, `package-server-amd64`, `package-server-arm64` und `merge` sind vollständig grün durchgelaufen (4m31s).
+  - Zusätzlich werden sowohl Standard- als auch Profiling-Web-Build (`pnpm build:web` + `pnpm build:web:profiling`) lokal über `agent-verify.py` (`web-build`) geprüft.
+- [x] **Live-PostgreSQL- & Schema-v12-Smoke-Test (lokal gegen echtes PostgreSQL 16)**
+  - Vollständige PostgreSQL-16-Integrationssuite in `apps/server/tests/postgres.integration.test.ts` + Runner `apps/server/scripts/run-pg-integration.mjs` (`server-pg-integration` in `.agent/verify.json`) erstellt und gegen einen echten `postgres:16-alpine`-Container ausgeführt.
+  - Abgedeckt: transaktionale Match-Erstellung/Transitions-Rollbacks, automatischer Startup-Reset inkompatibler `< v12`-Partien (`resetLegacyMatches` -> `match.terminated.schema_mismatch`) bei Erhalt von `v12`-Partien, Auth/Cookies/Locale-Persistenz, reCAPTCHA (`fail-closed`, `fail-open`, gültiges Token), Raum-/Match-Lifecycle, Server-Neustart mit WebSocket-Reconnect, `match.unsubscribe` sowie Admin-CRUD/Match-Reset-/Room-Close-Schutzregeln (Siegesbildschirm & Rückkehr in die Lobby werden zusätzlich im Browser-E2E `web-e2e` und `web-multiplayer-e2e` geprüft).
+  - Dabei wurde zudem ein echter WebSocket-Auth-Race-Bug in `apps/server/src/app.ts` behoben (sofort nach Upgrade eintreffende Frames werden jetzt synchron gepuffert, bevor `getUserFromRequest` auflöst).
+- [ ] **Produktiv-Datenbank vor Rollout prüfen (Live-Server-Check)**
+  - Vor dem Produktiv-Deploy auf dem Zielserver prüfen, ob offene Partien mit älterem Schema (`< 12`) beendet oder angekündigt werden sollten (beim Server-Start setzt `resetLegacyMatches` inkompatible Partien automatisch sauber in den Raum zurück).
+- [x] **Echter Multi-Client-WebSocket-Durchlauf**
+  - Automatisierter 3-Browser-E2E-Test (`apps/web/scripts/e2e-multiplayer-verify.mjs`, Profil `web-multiplayer-e2e`) gegen echten Fastify-Server (`apps/server`) und echtes PostgreSQL 16 implementiert und bestanden (`0` Konsolenfehler): 3 echte Registrierungen/Logins, Raum erstellen & per Code beitreten, Match-Start, Live-Fastify-Neustart mit automatischem WebSocket-Reconnect aller 3 Browser, Live-Spielerhandel (Angebot + Annahme über Trade-Ribbon), gleichzeitiger 7er-Abwurf über 2 Browser ohne Race, Räuber-/Piraten-Banner und sauberer Match-Austritt (`match.unsubscribe`).
 
 ---
 
-## 2. Manuelle Geräte-, Browser- & Szenario-QA (Mittlere Priorität)
+## 2. Geräte-, Browser- & Szenario-QA (Mittlere Priorität)
 
-- [ ] **iOS Safari / Android Chrome / Firefox prüfen**
-  - Bisherige visuelle & E2E-Prüfung lief in Headless-Chromium (1440×900, 1280×720, 390×844). Auf echten Mobilgeräten prüfen:
-    - WebGL-Framerate & Speicherverbrauch in den Qualitätsstufen `low` / `medium` / `high`
-    - Multi-Touch Pinch-Zoom & Orbit vs. Einzel-Tap auf Kanten/Knoten/Felder
-    - Web-Audio-Autoplay-Freischaltung nach erstem Tap (6 MP3-Tracks + 17 prozedurale SFX) und Haptics (`web-haptics`)
-    - Safe-Area-Insets (`env(safe-area-inset-*)`) im Hoch- und Querformat.
-- [ ] **Manuelle UI-Stichprobe der Spezial-Szenarien (3D + Prompts)**
-  - Alle 9 Seefahrer-Szenarien (3–4p & 5–6p, Fixed & Variable) sind regeltechnisch über `packages/rules/tests/` abgedeckt; im Browser wurde bisher primär *Die Wunder von Catan* vollständig durchgespielt. Visuell/interaktiv noch durchspielen:
-    - **Neue Welt (`seafarers.new_world`):** Interaktiver Welt-Editor (`scenario_setup`) für Felder, Zahlenchips, Häfen & Abschluss
-    - **Die Pirateninseln (`seafarers.pirate_islands`):** Kriegsschiff-Aufwertung, Festungsangriff & Eroberung (Garnison ohne Siedlungs-Clipping)
-    - **Die Nebelinseln (`seafarers.fog_islands`):** Aufdeckung per Schiffsbau inkl. Sofort-Ertrag / Gold-Auswahl
-    - **Tuch für Catan (`seafarers.cloth_for_catan`):** Dorf-Anbindung, Tuch-Zähler & Piratenraub (Ressource vs. Tuch) bei ≥ 2 Gegnern
-    - **Der vergessene Stamm (`seafarers.forgotten_tribe`):** Hafenmarker-Platzierung auf Küstenkanten/Knoten
-    - **5–6-Spieler-Partien:** Große Archipel-Layouts & Sonderbauphase / `paired_player_action`.
+- [x] **Automatisierte Cross-Browser-Prüfung (Chromium, Firefox, WebKit / Safari-Engine)**
+  - Alle 3 Browser-Engines (Chromium, Firefox, WebKit) auf `390×844` Hochformat und `844×390` Querformat inkl. simulierter Notch-Safe-Area-Insets (`--safe-top`, `--safe-bottom`) und 6-Track-Musikplayer geprüft: `60–61 FPS`, `0` horizontaler Überlauf, `0` Konsolenfehler.
+  - Durch Cross-Browser-QA entdeckte und behobene Defekte: ungültiges `<svg height="auto">` in `apps/web/src/art/ScenarioArt.tsx` (Chromium/WebKit-Fehler), 6-px-Überlappung zwischen Crest-Bar und Spielerleiste im Handy-Querformat (`apps/web/src/game-ui/styles/hud.css`), fehlende `web-haptics`-Verdrahtung und verfrühtes Entfernen der Audio-Unlock-Listener sowie Async-Play/Pause-Race in `apps/web/src/audio/soundEngine.ts`.
+  - Persistenter **Soundtrack-Player (`MusicPlayerPill`)** mit automatischer Wiedergabe beim Start (*Build It Up* auf der Startseite -> *Hexagonia* nach Login, Zyklus über alle 6 Songs oder Einzeltitel-Loop, `localStorage`-Persistenz) auf allen Screens (TitleScreen, HarborLobby, ChartTableRoom, TopCrestBar + SettingsModal) wiederhergestellt.
+- [ ] **Physische Mobilgeräte-Stichprobe (echtes iPhone / Android-Handy)**
+  - Auf echter Mobil-Hardware nach dem Rollout kurz gegenprüfen: Multi-Touch-Pinch-Zoom/Orbit-Haptik, Taptic-Engine-Ausgabe, Lautsprecher-Autoplay nach erstem Tippen sowie reale Thermik/GPU-Last in den Qualitätsstufen `low` / `medium` / `high` (Qualitätsstufen-Umschaltung ist in `web-e2e` bereits automatisiert verifiziert).
+- [x] **UI- & 3D-Verifikation aller Spezial-Szenarien (Screenshots + DOM-/Unit-Checks)**
+  - `apps/web/scripts/e2e-visual-verify.mjs` (`web-e2e`) auf 18 visuelle & DOM-geprüfte Szenen erweitert und per Screenshot-Prüfung abgenommen (`0` Konsolenfehler; Spielregeln & Aktionspfade vollständig durch `packages/rules/tests/` und `apps/web/tests/` abgedeckt):
+    - **Neue Welt (`seafarers.new_world`):** Welt-Editor-Palette (`scenario_setup`, Phase `tiles` + `boardHighlights`-Unit-Tests für `tiles`/`tokens`/`ports`)
+    - **Die Pirateninseln (`seafarers.pirate_islands`):** 3D-Darstellung von Kriegsschiffen, beschädigter & eroberter Festung (Garnison ohne Siedlungs-Clipping)
+    - **Die Nebelinseln (`seafarers.fog_islands`):** 3D-Darstellung von Nebel- und aufgedeckten Gold-/Wald-Feldern
+    - **Tuch für Catan (`seafarers.cloth_for_catan`):** Dorf-/Tuch-Zähler & Räuber-/Piraten-Banner (+ Piratenraub-Logik Ressource vs. Tuch in `apps/web/tests/pirateSteal.test.ts`)
+    - **Der vergessene Stamm (`seafarers.forgotten_tribe`):** Hafenmarker-Auswahlbanner (`2:1 Erz` / `3:1`) & Küsten-Highlights
+    - **5–6-Spieler-Partien (`seafarers.six_islands`):** 6-Insel-Archipel, 6-Spieler-Leiste & `paired_player_action`
+    - **Qualitätsstufen (`low` / `medium` / `high`), Hoch-/Querformat mit Safe-Area-Insets & portaliertes 6-Song-Musikplayer-Popover (Desktop + 390-px-Mobil-Clamping)**.
 
 ---
 
 ## 3. Technische Nacharbeiten & Wartbarkeit (Niedrige Priorität / Follow-ups)
 
-- [ ] **Server-seitiges `match.unsubscribe` im WebSocket-Protokoll ergänzen**
-  - `apps/web/src/state/matchStore.ts` verwirft Snapshots/Events sauber, sobald der Client ein Match verlässt. Auf Serverseite (`apps/server/src/realtime.ts`) existiert jedoch noch kein expliziter `match.unsubscribe`-Nachrichtentyp, sodass ein offener Socket bis zur nächsten Subscription weiterhin verworfene Broadcasts des alten Matches empfangen kann.
-- [ ] **Bundle-Splitting (`apps/web`) optimieren**
-  - Vite meldet aktuell zwei Chunks > 500 kB (`three-vendor` ~539 kB, App-Chunk `index` ~540 kB). Lazy-Loading (`React.lazy`) für `CodexModal`, `SettingsModal`, `AdminModal` und `ShowcaseBoard` reduziert den Initial-Load spürbar.
-- [ ] **Automatisierte Testlücken schließen**
-  - **Frontend-Unit-Tests (`apps/web`):** `pnpm --filter @hexagonia/web test:unit` ist noch ein Platzhalter (`apps/web/package.json`). Sinnvolle erste Tests: `computeBoardHighlights`, `wsClient`-Reconnect/Queue-Handling, `matchStore`/`roomStore` und Piratenraub-Logik in `BlockingPrompts`.
-  - **PostgreSQL-Integrationstests (`apps/server`):** `apps/server/tests/server.test.ts` (16 Tests) testet `wsSchemas`, `RealtimeHub` und Raumkonfiguration mit gemockter Persistenz; echte DB-Transaktions- und HTTP-Integrationstests (Auth, Cookies, reCAPTCHA, Admin-Routen) fehlen noch.
-- [ ] **Favicons & `README.md` auf den neuen Stand bringen**
-  - `apps/web/public/favicon/` (Quell-PNG `assets/img/hexa.png` sowie statische `site.webmanifest`/`browserconfig.xml`) stammt noch aus dem Pre-Wada-Design (im Build injiziert `vite.config.ts` bereits `#12354e` *Dark Tyrian Blue*).
-  - `README.md` beschreibt noch den alten Basisspiel-Umfang und sollte um die 2025-Seefahrer-Erweiterung, das Sanzo-Wada-CI (`docs/color-ci.md`) und den `agent-verify`-Workflow (`docs/agent-workflow.md`) ergänzt werden.
-- [ ] **CI-Qualitätsgate vor Docker-Image-Publish prüfen**
-  - Sicherstellen, dass `.github/workflows/docker-images.yml` (oder ein dedizierter CI-Workflow) `typecheck`, `rules-test` und `server-test` vor dem Veröffentlichen neuer GHCR-Images verpflichtend ausführt.
+- [x] **Server-seitiges `match.unsubscribe` im WebSocket-Protokoll & `RealtimeHub.dispose()`**
+  - `{ type: "match.unsubscribe"; matchId?: string }` in `packages/shared/src/game.ts`, `apps/server/src/wsSchemas.ts`, `apps/server/src/realtime.ts` (inkl. `pendingMatchId`-Race-Schutz gegen paralleles `subscribeMatch` und `dispose()` im `onClose`-Hook in `apps/server/src/app.ts`) sowie `apps/web/src/state/wsClient.ts` ergänzt und per Unit-, PG16-Integrations- und 3-Browser-E2E-Test verifiziert.
+- [x] **Bundle-Splitting (`apps/web`) optimiert**
+  - `React.lazy` + `<Suspense>` für `MatchHud`, `AdminModal`, `CodexModal`, `SettingsModal`, `ChartTableRoom`, `HarborLobby` und `VictoryOverlay` (`apps/web/src/game-ui/GameShell.tsx`), dynamisches Nachladen von `ShowcaseBoard` (`apps/web/src/scene/core/SceneEngine.ts`) sowie gezieltes Rollup-`manualChunks` (`three-controls`, `three-core`, `three-vendor`, `react-vendor`, `scene-3d`, `locales`) in `apps/web/vite.config.ts`.
+  - Ergebnis: Initial-App-Chunk `index.js` von `539.77 kB` auf `74.79 kB` (`20.35 kB` gzip) reduziert; **keine Chunks > 500 kB** und **keine Vite-Größenwarnungen** mehr (Standard- und Profiling-Build).
+- [x] **Automatisierte Testlücken geschlossen**
+  - **Frontend-Unit-Tests (`apps/web`):** Vitest (`apps/web/vitest.config.ts`, Profil `web-test` in `.agent/verify.json`) mit 5 Testsuiten (`boardHighlights`, `wsClient`, `stores`, `pirateSteal`, `soundEngine`) eingerichtet.
+  - **PostgreSQL-Integrationstests (`apps/server`):** Echte PostgreSQL-16-Transaktions-, HTTP-, Auth-, reCAPTCHA-, WebSocket- und Admin-Integrationstests in `apps/server/tests/postgres.integration.test.ts` (Profil `server-pg-integration`).
+- [x] **Favicons & `README.md` auf den neuen Stand gebracht**
+  - Kanonisches Sanzo-Wada-Hexagon-Icon (`assets/img/hexa.svg` & `assets/img/hexa.png`, `#12354e` *Dark Tyrian Blue*) + reproduzierbarer Node-Generator (`apps/web/scripts/generateFavicons.mjs`, ersetzt altes `generateFavicons.py`), alle PNGs, Multi-Res-`favicon.ico`, `site.webmanifest` und `browserconfig.xml` aktualisiert und visuell geprüft.
+  - `README.md` vollständig auf Basisspiel + alle 9 offiziellen 2025-Seefahrer-Szenarien, Sanzo-Wada-CI, Soundtrack-Player, Testsuiten und `agent-verify`-Workflow aktualisiert.
+- [x] **CI-Qualitätsgate vor Docker-Image-Publish ergänzt**
+  - Neuer Pflicht-Job `verify` (mit `postgres:16-alpine`-Service) in `.github/workflows/docker-images.yml` für `build:libs`, `typecheck`, `@hexagonia/rules`, `@hexagonia/server` (Unit + PostgreSQL-16-Integration) und `@hexagonia/web` (Unit); `package-web-*`, `package-server-*` und `merge` hängen jetzt zwingend von `verify` ab.

@@ -4,15 +4,15 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "generate:favicons": "python scripts/generateFavicons.py",
+    "generate:favicons": "node scripts/generateFavicons.mjs",
     "dev": "vite",
     "build": "vite build",
     "build:profiling": "vite build --mode profiling",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
     "preview": "vite preview --host 0.0.0.0 --port 4173",
     "test": "pnpm run test:unit && pnpm run test:regression",
-    "test:unit": "echo \"No unit tests in web\"",
-    "test:regression": "echo \"Web regression tests pending\"",
+    "test:unit": "vitest run",
+    "test:regression": "echo \"Covered by web unit and E2E suites\"",
     "lint": "pnpm run typecheck",
     "format": "echo \"Formatting handled at repo level\""
   },
@@ -29,6 +29,7 @@
     "@types/three": "^0.175.0",
     "@vitejs/plugin-react": "^4.4.1",
     "typescript": "^5.8.2",
-    "vite": "^6.2.2"
+    "vite": "^6.2.2",
+    "vitest": "^3.0.8"
   }
 }

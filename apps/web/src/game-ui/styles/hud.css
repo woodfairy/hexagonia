@@ -1997,7 +1997,7 @@
   .hex-top-left {
     top: calc(8px + var(--safe-top));
     left: calc(8px + var(--safe-left));
-    max-width: calc(100vw - 224px);
+    max-width: calc(100vw - 274px - var(--safe-left) - var(--safe-right));
     overflow: hidden;
   }
 
@@ -2217,7 +2217,7 @@
 
 @media (max-width: 480px) {
   .hex-top-left {
-    max-width: calc(100vw - 208px);
+    max-width: calc(100vw - 232px - var(--safe-left) - var(--safe-right));
   }
 
   .hex-crest-pill {
@@ -2239,14 +2239,197 @@
   }
 
   .hex-top-right .hex-icon-btn {
-    height: 27px;
-    width: 27px;
-    min-width: 27px;
+    height: 26px;
+    width: 26px;
+    min-width: 26px;
     padding: 0;
   }
 
   .hex-dock-btn {
     min-width: 45px;
     padding: 4px 4px;
+  }
+}
+
+/* Compact phone landscape (e.g. 844x390 iOS/Android with notch safe areas) */
+@media (max-height: 500px) and (min-width: 520px) {
+  .hex-bank-pill,
+  .hex-ticker-wrap,
+  .hex-hotkey-badge,
+  .hex-medallion-key,
+  .hex-icon-btn-tag {
+    display: none;
+  }
+
+  .hex-top-left {
+    top: calc(6px + var(--safe-top));
+    left: calc(8px + var(--safe-left));
+    max-width: calc(100vw - 240px - var(--safe-left) - var(--safe-right));
+  }
+
+  .hex-crest-pill {
+    padding: 3px 9px 3px 6px;
+    min-height: 32px;
+    gap: 6px;
+  }
+
+  .hex-crest-scenario {
+    font-size: 12px;
+  }
+
+  .hex-crest-sub-row {
+    font-size: 10px;
+  }
+
+  .hex-top-right {
+    top: calc(6px + var(--safe-top));
+    right: calc(8px + var(--safe-right));
+    padding: 2px 4px;
+    gap: 2px;
+  }
+
+  .hex-top-right .hex-icon-btn {
+    height: 28px;
+    width: 28px;
+    min-width: 28px;
+    padding: 0;
+  }
+
+  .hex-players-column {
+    top: calc(56px + var(--safe-top));
+    left: calc(8px + var(--safe-left));
+    width: 158px;
+    max-height: calc(100dvh - 140px - var(--safe-top) - var(--safe-bottom));
+    overflow-y: auto;
+    gap: 4px;
+    scrollbar-width: none;
+    pointer-events: auto;
+  }
+
+  .hex-players-column::-webkit-scrollbar {
+    display: none;
+  }
+
+  .hex-player-card {
+    padding: 4px 7px;
+    gap: 2px;
+  }
+
+  .hex-player-crest {
+    width: 20px;
+    height: 20px;
+    font-size: 10.5px;
+  }
+
+  .hex-player-vp-val {
+    font-size: 13px;
+  }
+
+  .hex-stat-chip {
+    font-size: 9.5px;
+    padding: 1px 4px;
+  }
+
+  .hex-bottom-center {
+    left: calc(176px + var(--safe-left));
+    right: calc(90px + var(--safe-right));
+    bottom: calc(6px + var(--safe-bottom));
+    transform: none;
+    max-width: none;
+    gap: 4px;
+    align-items: center;
+  }
+
+  .hex-hand-shelf {
+    gap: 5px;
+    overflow-x: auto;
+    max-width: 100%;
+    scrollbar-width: none;
+    pointer-events: auto;
+  }
+
+  .hex-hand-shelf::-webkit-scrollbar {
+    display: none;
+  }
+
+  .hex-fan-card {
+    margin-left: -16px;
+  }
+
+  .hex-fan-card svg,
+  .hex-dev-card-btn svg {
+    width: 44px;
+    height: 62px;
+  }
+
+  .hex-build-dock {
+    padding: 3px 5px;
+    gap: 4px;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .hex-build-dock::-webkit-scrollbar {
+    display: none;
+  }
+
+  .hex-dock-btn {
+    min-width: 46px;
+    height: 40px;
+    padding: 3px 5px;
+    flex-shrink: 0;
+  }
+
+  .hex-dock-btn-label {
+    font-size: 9px;
+  }
+
+  .hex-action-medallion-wrap {
+    bottom: calc(6px + var(--safe-bottom));
+    right: calc(8px + var(--safe-right));
+    gap: 4px;
+  }
+
+  .hex-primary-medallion {
+    width: 64px;
+    height: 64px;
+    padding: 4px;
+  }
+
+  .hex-medallion-label {
+    font-size: 9.5px;
+  }
+
+  .hex-top-banner {
+    top: calc(56px + var(--safe-top));
+    padding: 5px 10px;
+    max-width: calc(100vw - 360px - var(--safe-left) - var(--safe-right));
+  }
+
+  .hex-trade-ribbons {
+    bottom: calc(136px + var(--safe-bottom));
+  }
+
+  .hex-trade-popover {
+    bottom: calc(108px + var(--safe-bottom));
+    max-height: calc(100dvh - 124px - var(--safe-top) - var(--safe-bottom));
+  }
+
+  .hex-scenario-drawer {
+    top: calc(56px + var(--safe-top));
+    right: calc(8px + var(--safe-right));
+    bottom: calc(84px + var(--safe-bottom));
+    width: min(320px, calc(100vw - 200px - var(--safe-left) - var(--safe-right)));
+  }
+
+  .hex-modal-card {
+    max-height: calc(100dvh - 16px - var(--safe-top) - var(--safe-bottom));
+    overflow-y: auto;
+  }
+
+  .hex-newworld-palette {
+    bottom: calc(6px + var(--safe-bottom));
+    max-height: 52dvh;
   }
 }

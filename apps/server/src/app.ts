@@ -39,7 +39,7 @@ import { z } from "zod";
 import type { AppConfig } from "./config.js";
 import { Database } from "./db.js";
 import { AppError, getErrorDescriptor, getZodErrorDescriptor, sendError } from "./errorDescriptors.js";
-import { RealtimeHub } from "./realtime.js";
+import { RealtimeHub, type SocketContext } from "./realtime.js";
 import { RoomLifecycleService } from "./roomLifecycleService.js";
 import { clientMessageSchema, extractRawActionType } from "./wsSchemas.js";
 
@@ -184,6 +184,7 @@ export async function createApp(config: AppConfig): Promise<FastifyInstance> {
   await resetLegacyMatches(db, lifecycle, app);
 
   app.addHook("onClose", async () => {
+    hub.dispose();
     await db.close();
   });
 
@@ -781,15 +782,13 @@ export async function createApp(config: AppConfig): Promise<FastifyInstance> {
   });
 
   app.get("/ws", { websocket: true }, async (socket, request) => {
-    const user = await getUserFromRequest(request, db);
-    if (!user) {
-      socket.close(4401, "Unauthorized");
-      return;
-    }
+    let closed = false;
+    let ready = false;
+    let context: SocketContext | null = null;
+    const earlyMessages: RawData[] = [];
+    let messageQueue: Promise<void> = Promise.resolve();
 
-    const context = hub.registerConnection(socket, user);
-
-    socket.on("message", async (rawMessage: RawData) => {
+    const handleMessage = async (activeContext: SocketContext, rawMessage: RawData): Promise<void> => {
       let actionType: string | undefined;
       try {
         let parsed: unknown;
@@ -820,10 +819,13 @@ export async function createApp(config: AppConfig): Promise<FastifyInstance> {
         const message = validated.data;
         switch (message.type) {
           case "room.subscribe":
-            await hub.subscribeRoom(context, message.roomId);
+            await hub.subscribeRoom(activeContext, message.roomId);
             break;
           case "match.reconnect":
-            await hub.subscribeMatch(context, message.matchId);
+            await hub.subscribeMatch(activeContext, message.matchId);
+            break;
+          case "match.unsubscribe":
+            await hub.unsubscribeMatch(activeContext, message.matchId);
             break;
           case "client.ping":
             sendSocketJson(socket, {
@@ -832,7 +834,7 @@ export async function createApp(config: AppConfig): Promise<FastifyInstance> {
             });
             break;
           case "match.action":
-            await hub.applyMatchAction(user.id, message.matchId, message.action);
+            await hub.applyMatchAction(activeContext.user.id, message.matchId, message.action);
             break;
         }
       } catch (error) {
@@ -844,13 +846,59 @@ export async function createApp(config: AppConfig): Promise<FastifyInstance> {
           ...(actionType ? { actionType } : {})
         });
       }
+    };
+
+    socket.on("message", (rawMessage: RawData) => {
+      if (!ready || !context) {
+        if (earlyMessages.length < 32) {
+          earlyMessages.push(rawMessage);
+        }
+        return;
+      }
+      const activeContext = context;
+      messageQueue = messageQueue.then(() => {
+        if (closed || context !== activeContext) {
+          return;
+        }
+        return handleMessage(activeContext, rawMessage);
+      });
     });
 
     socket.on("close", () => {
-      void hub.unregisterConnection(context).catch((error) => {
-        app.log.warn({ error, userId: user.id }, "failed to clean up closed websocket connection");
-      });
+      closed = true;
+      ready = false;
+      if (context) {
+        const activeContext = context;
+        context = null;
+        void hub.unregisterConnection(activeContext).catch((error) => {
+          app.log.warn(
+            { error, userId: activeContext.user.id },
+            "failed to clean up closed websocket connection"
+          );
+        });
+      }
     });
+
+    const user = await getUserFromRequest(request, db);
+    if (closed) {
+      return;
+    }
+    if (!user) {
+      socket.close(4401, "Unauthorized");
+      return;
+    }
+
+    context = hub.registerConnection(socket, user);
+    while (earlyMessages.length > 0) {
+      if (closed || !context) {
+        return;
+      }
+      const queued = earlyMessages.shift()!;
+      await handleMessage(context, queued);
+    }
+    if (!closed && context) {
+      ready = true;
+    }
   });
 
   return app;

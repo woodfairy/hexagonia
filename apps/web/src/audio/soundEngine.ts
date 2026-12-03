@@ -1,4 +1,5 @@
 import type { MatchEvent, ResourceMap } from "@hexagonia/shared";
+import { WebHaptics } from "web-haptics";
 import { settingsStore } from "../state/settingsStore";
 import { SOUNDTRACK_TRACKS, type SoundtrackTrack } from "./tracks";
 
@@ -21,12 +22,22 @@ export type SfxKind =
   | "victory"
   | "error";
 
+export type MusicPlaybackMode = "cycle" | "single";
+
 export interface MusicPlayerSnapshot {
   readonly playing: boolean;
+  readonly desired: boolean;
   readonly track: SoundtrackTrack;
   readonly trackIndex: number;
+  readonly playbackMode: MusicPlaybackMode;
   readonly awaitingGesture: boolean;
 }
+
+const MUSIC_TRACK_STORAGE_KEY = "hexagonia:music-track";
+const MUSIC_PLAYBACK_STORAGE_KEY = "hexagonia:music-playback";
+const MUSIC_MODE_STORAGE_KEY = "hexagonia:music-mode";
+const DEFAULT_LANDING_TRACK_ID = "build-it-up";
+const DEFAULT_AUTHENTICATED_TRACK_ID = "hexagonia";
 
 type AudioContextCtor = typeof AudioContext;
 type WindowWithWebkitAudio = Window & {
@@ -63,20 +74,96 @@ const HAPTIC_PATTERNS: Partial<Record<SfxKind, number | readonly number[]>> = {
   error: [46, 34, 46]
 };
 
+function safeStorageGet(key: string): string | null {
+  if (typeof window === "undefined") {
+    return null;
+  }
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function safeStorageSet(key: string, value: string): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+}
+
+function normalizeStoredTrackId(raw: string | null): string | null {
+  if (!raw) {
+    return null;
+  }
+  const cleaned = raw.trim();
+  if (!cleaned) {
+    return null;
+  }
+  const exact = SOUNDTRACK_TRACKS.find((track) => track.id === cleaned);
+  if (exact) {
+    return exact.id;
+  }
+  // Map legacy filename/title keys (e.g. "Build it up.wav" or "Build it up") to track id
+  const normalized = cleaned
+    .replace(/\.[^.]+$/, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  const matched = SOUNDTRACK_TRACKS.find(
+    (track) =>
+      track.id === normalized ||
+      track.title.toLowerCase().replace(/[^a-z0-9]+/g, "-") === normalized
+  );
+  return matched?.id ?? null;
+}
+
+function findTrackIndexById(id: string | null): number {
+  if (!id) {
+    return -1;
+  }
+  return SOUNDTRACK_TRACKS.findIndex((track) => track.id === id);
+}
+
+function resolveInitialTrackIndex(): number {
+  const stored = normalizeStoredTrackId(safeStorageGet(MUSIC_TRACK_STORAGE_KEY));
+  const storedIdx = findTrackIndexById(stored);
+  if (storedIdx >= 0) {
+    return storedIdx;
+  }
+  const landingIdx = findTrackIndexById(DEFAULT_LANDING_TRACK_ID);
+  return landingIdx >= 0 ? landingIdx : 0;
+}
+
+function resolveInitialPlaybackMode(): MusicPlaybackMode {
+  return safeStorageGet(MUSIC_MODE_STORAGE_KEY) === "single" ? "single" : "cycle";
+}
+
 let audioCtx: AudioContext | null = null;
 let noiseBuffer: AudioBuffer | null = null;
 let musicElement: HTMLAudioElement | null = null;
-let currentTrackIndex = 0;
-let musicDesired = false;
+let webHaptics: WebHaptics | null = null;
+let currentTrackIndex = resolveInitialTrackIndex();
+let hasStoredTrackPreference = normalizeStoredTrackId(safeStorageGet(MUSIC_TRACK_STORAGE_KEY)) !== null;
+let musicPlaybackMode: MusicPlaybackMode = resolveInitialPlaybackMode();
+let musicDesired = safeStorageGet(MUSIC_PLAYBACK_STORAGE_KEY) !== "paused";
 let musicPlaying = false;
 let awaitingGestureUnlock = false;
 let gestureListenersAttached = false;
+let playAttemptSeq = 0;
+let playAttemptInFlight = false;
 
 const musicListeners = new Set<() => void>();
 let cachedMusicSnapshot: MusicPlayerSnapshot = {
   playing: false,
-  track: FALLBACK_TRACK,
-  trackIndex: 0,
+  desired: musicDesired,
+  track: SOUNDTRACK_TRACKS[currentTrackIndex] ?? FALLBACK_TRACK,
+  trackIndex: currentTrackIndex,
+  playbackMode: musicPlaybackMode,
   awaitingGesture: false
 };
 
@@ -92,8 +179,10 @@ function getTrackAt(index: number): SoundtrackTrack {
 function emitMusicSnapshot(): void {
   cachedMusicSnapshot = {
     playing: musicPlaying,
+    desired: musicDesired,
     track: getTrackAt(currentTrackIndex),
     trackIndex: currentTrackIndex,
+    playbackMode: musicPlaybackMode,
     awaitingGesture: awaitingGestureUnlock
   };
   for (const listener of musicListeners) {
@@ -178,27 +267,69 @@ function clampHapticPulse(durationMs: number): number {
   return Math.max(MIN_HAPTIC_MS, Math.min(MAX_HAPTIC_MS, Math.round(durationMs)));
 }
 
+function canUseWebHaptics(): boolean {
+  if (typeof navigator === "undefined" || typeof window === "undefined") {
+    return false;
+  }
+  if (typeof navigator.vibrate === "function") {
+    return true;
+  }
+  const hasTouch =
+    (typeof navigator.maxTouchPoints === "number" && navigator.maxTouchPoints > 0) ||
+    (typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches);
+  return hasTouch && typeof document !== "undefined";
+}
+
+function getWebHaptics(): WebHaptics | null {
+  if (!canUseWebHaptics()) {
+    return null;
+  }
+  if (!webHaptics) {
+    try {
+      webHaptics = new WebHaptics();
+    } catch {
+      return null;
+    }
+  }
+  return webHaptics;
+}
+
 export function triggerHaptic(pattern: number | readonly number[]): void {
   if (!settingsStore.getState().hapticsEnabled) {
     return;
   }
+  const normalized: number[] =
+    typeof pattern === "number"
+      ? [clampHapticPulse(pattern)]
+      : pattern.map((segment, index) =>
+          index % 2 === 0
+            ? clampHapticPulse(segment)
+            : Math.max(20, Math.min(90, Math.round(segment)))
+        );
+  if (normalized.length === 0) {
+    return;
+  }
+
+  const engine = getWebHaptics();
+  if (engine) {
+    try {
+      const result = engine.trigger(normalized);
+      if (result && typeof result.catch === "function") {
+        void result.catch(() => {
+          // Haptics may be disallowed before user interaction or unsupported
+        });
+      }
+      return;
+    } catch {
+      // Fall through to direct navigator.vibrate fallback
+    }
+  }
+
   if (typeof navigator === "undefined" || typeof navigator.vibrate !== "function") {
     return;
   }
   try {
-    if (typeof pattern === "number") {
-      navigator.vibrate(clampHapticPulse(pattern));
-      return;
-    }
-    if (pattern.length === 0) {
-      return;
-    }
-    const sanitized = pattern.map((segment, index) =>
-      index % 2 === 0
-        ? clampHapticPulse(segment)
-        : Math.max(20, Math.min(90, Math.round(segment)))
-    );
-    navigator.vibrate(sanitized);
+    navigator.vibrate(normalized.length === 1 ? normalized[0]! : normalized);
   } catch {
     // Haptics may be disallowed before user interaction or unsupported
   }
@@ -1057,24 +1188,32 @@ export function playEventSfx(event: MatchEvent, viewerId: string): void {
   }
 }
 
+function shouldLoopSingleTrack(): boolean {
+  return musicPlaybackMode === "single" || SOUNDTRACK_TRACKS.length <= 1;
+}
+
 function ensureMusicElement(): HTMLAudioElement | null {
   if (typeof window === "undefined" || typeof Audio === "undefined") {
     return null;
   }
   if (!musicElement) {
     const audio = new Audio();
-    audio.preload = "none";
-    audio.loop = false;
+    audio.preload = "auto";
+    audio.loop = shouldLoopSingleTrack();
     audio.src = getTrackAt(currentTrackIndex).src;
     audio.addEventListener("ended", () => {
-      if (musicDesired) {
+      if (musicDesired && !shouldLoopSingleTrack()) {
         nextTrack();
-      } else {
+      } else if (!musicDesired) {
         musicPlaying = false;
         emitMusicSnapshot();
       }
     });
     audio.addEventListener("play", () => {
+      if (!musicDesired) {
+        audio.pause();
+        return;
+      }
       musicPlaying = true;
       awaitingGestureUnlock = false;
       emitMusicSnapshot();
@@ -1089,6 +1228,8 @@ function ensureMusicElement(): HTMLAudioElement | null {
     });
     musicElement = audio;
     syncMusicVolume();
+  } else {
+    musicElement.loop = shouldLoopSingleTrack();
   }
   return musicElement;
 }
@@ -1099,38 +1240,70 @@ function attemptPlayCurrentTrack(): void {
     return;
   }
   const target = getTrackAt(currentTrackIndex);
+  audio.loop = shouldLoopSingleTrack();
   if (!audio.src.endsWith(target.src)) {
     audio.src = target.src;
+    audio.currentTime = 0;
   }
   syncMusicVolume();
+  const attemptSeq = ++playAttemptSeq;
+  playAttemptInFlight = true;
   const playPromise = audio.play();
   if (playPromise && typeof playPromise.then === "function") {
     playPromise
       .then(() => {
+        if (attemptSeq !== playAttemptSeq) {
+          return;
+        }
+        playAttemptInFlight = false;
+        if (!musicDesired) {
+          audio.pause();
+          musicPlaying = false;
+          emitMusicSnapshot();
+          return;
+        }
         musicPlaying = true;
         awaitingGestureUnlock = false;
+        if (!audioCtx || audioCtx.state === "running") {
+          detachGestureUnlockListeners();
+        }
         emitMusicSnapshot();
       })
       .catch(() => {
+        if (attemptSeq !== playAttemptSeq) {
+          return;
+        }
+        playAttemptInFlight = false;
         // Autoplay policy blocked playback until a user pointer/key gesture occurs
         musicPlaying = false;
         awaitingGestureUnlock = musicDesired;
         attachGestureUnlockListeners();
         emitMusicSnapshot();
       });
+  } else {
+    playAttemptInFlight = false;
   }
 }
 
 function handleUserGestureUnlock(): void {
-  if (audioCtx && audioCtx.state === "suspended") {
-    void audioCtx.resume().catch(() => {
-      // Ignore unlock failure
-    });
+  const ctx = getAudioContext();
+  if (ctx && ctx.state === "suspended") {
+    void ctx
+      .resume()
+      .then(() => {
+        if (ctx.state === "running" && !awaitingGestureUnlock) {
+          detachGestureUnlockListeners();
+        }
+      })
+      .catch(() => {
+        // Keep listeners attached until a valid user gesture unlocks audio
+      });
   }
-  if (musicDesired && awaitingGestureUnlock) {
+  if (musicDesired && (awaitingGestureUnlock || !musicPlaying)) {
     attemptPlayCurrentTrack();
   }
-  if (!awaitingGestureUnlock) {
+  const audioUnlocked = !ctx || ctx.state === "running";
+  if (audioUnlocked && !awaitingGestureUnlock && (!musicDesired || musicPlaying)) {
     detachGestureUnlockListeners();
   }
 }
@@ -1141,6 +1314,8 @@ function attachGestureUnlockListeners(): void {
   }
   gestureListenersAttached = true;
   window.addEventListener("pointerdown", handleUserGestureUnlock, { capture: true, passive: true });
+  window.addEventListener("touchend", handleUserGestureUnlock, { capture: true, passive: true });
+  window.addEventListener("click", handleUserGestureUnlock, { capture: true, passive: true });
   window.addEventListener("keydown", handleUserGestureUnlock, { capture: true, passive: true });
 }
 
@@ -1150,18 +1325,68 @@ function detachGestureUnlockListeners(): void {
   }
   gestureListenersAttached = false;
   window.removeEventListener("pointerdown", handleUserGestureUnlock, { capture: true });
+  window.removeEventListener("touchend", handleUserGestureUnlock, { capture: true });
+  window.removeEventListener("click", handleUserGestureUnlock, { capture: true });
   window.removeEventListener("keydown", handleUserGestureUnlock, { capture: true });
+}
+
+export function enableMusicByDefault(): boolean {
+  if (SOUNDTRACK_TRACKS.length === 0) {
+    return false;
+  }
+  const storedPref = safeStorageGet(MUSIC_PLAYBACK_STORAGE_KEY);
+  if (storedPref === "paused") {
+    musicDesired = false;
+    emitMusicSnapshot();
+    return false;
+  }
+  musicDesired = true;
+  if (storedPref === null) {
+    safeStorageSet(MUSIC_PLAYBACK_STORAGE_KEY, "playing");
+  }
+  if (!musicPlaying && !playAttemptInFlight) {
+    attachGestureUnlockListeners();
+    attemptPlayCurrentTrack();
+  }
+  return true;
+}
+
+export function applyAuthenticatedMusicDefault(): boolean {
+  if (hasStoredTrackPreference) {
+    return false;
+  }
+  const authIdx = findTrackIndexById(DEFAULT_AUTHENTICATED_TRACK_ID);
+  if (authIdx < 0 || authIdx === currentTrackIndex) {
+    return false;
+  }
+  currentTrackIndex = authIdx;
+  const track = getTrackAt(currentTrackIndex);
+  const audio = ensureMusicElement();
+  if (audio) {
+    audio.src = track.src;
+    audio.currentTime = 0;
+  }
+  if (musicDesired) {
+    attemptPlayCurrentTrack();
+  } else {
+    emitMusicSnapshot();
+  }
+  return true;
 }
 
 export function startMusic(): void {
   musicDesired = true;
+  safeStorageSet(MUSIC_PLAYBACK_STORAGE_KEY, "playing");
   attachGestureUnlockListeners();
   attemptPlayCurrentTrack();
 }
 
 export function pauseMusic(): void {
+  playAttemptSeq += 1;
+  playAttemptInFlight = false;
   musicDesired = false;
   awaitingGestureUnlock = false;
+  safeStorageSet(MUSIC_PLAYBACK_STORAGE_KEY, "paused");
   detachGestureUnlockListeners();
   if (musicElement) {
     musicElement.pause();
@@ -1178,10 +1403,31 @@ export function toggleMusic(): void {
   }
 }
 
+export function setMusicPlaybackMode(mode: MusicPlaybackMode): void {
+  musicPlaybackMode = mode;
+  safeStorageSet(MUSIC_MODE_STORAGE_KEY, mode);
+  if (musicElement) {
+    musicElement.loop = shouldLoopSingleTrack();
+  }
+  emitMusicSnapshot();
+}
+
+export function toggleMusicPlaybackMode(): MusicPlaybackMode {
+  const next: MusicPlaybackMode = musicPlaybackMode === "cycle" ? "single" : "cycle";
+  setMusicPlaybackMode(next);
+  return next;
+}
+
+export function getMusicPlaybackMode(): MusicPlaybackMode {
+  return musicPlaybackMode;
+}
+
 export function nextTrack(): SoundtrackTrack {
   const total = Math.max(1, SOUNDTRACK_TRACKS.length);
   currentTrackIndex = (currentTrackIndex + 1) % total;
   const track = getTrackAt(currentTrackIndex);
+  hasStoredTrackPreference = true;
+  safeStorageSet(MUSIC_TRACK_STORAGE_KEY, track.id);
   const audio = ensureMusicElement();
   if (audio) {
     audio.src = track.src;
@@ -1199,6 +1445,8 @@ export function prevTrack(): SoundtrackTrack {
   const total = Math.max(1, SOUNDTRACK_TRACKS.length);
   currentTrackIndex = (currentTrackIndex - 1 + total) % total;
   const track = getTrackAt(currentTrackIndex);
+  hasStoredTrackPreference = true;
+  safeStorageSet(MUSIC_TRACK_STORAGE_KEY, track.id);
   const audio = ensureMusicElement();
   if (audio) {
     audio.src = track.src;
@@ -1223,6 +1471,8 @@ export function selectTrack(trackIdOrIndex: string | number): SoundtrackTrack {
     }
   }
   const track = getTrackAt(currentTrackIndex);
+  hasStoredTrackPreference = true;
+  safeStorageSet(MUSIC_TRACK_STORAGE_KEY, track.id);
   const audio = ensureMusicElement();
   if (audio) {
     audio.src = track.src;

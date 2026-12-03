@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo } from "react";
 import { GameCanvas } from "../scene/GameCanvas";
 import { useI18n } from "../i18n";
 import {
@@ -13,16 +13,34 @@ import { clearRoomState, leaveRoomView, refreshMyRooms, roomStore } from "../sta
 import { bootstrapSession, sessionStore } from "../state/sessionStore";
 import { useStore } from "../state/store";
 import { CameraIcon, CompassIcon, CloseIcon } from "../art/PieceIcons";
-import { playSfx } from "../audio/soundEngine";
-import { createMatchBoardCallbacks, MatchHud } from "./hud/MatchHud";
-import { AdminModal } from "./modals/AdminModal";
-import { CodexModal } from "./modals/CodexModal";
-import { SettingsModal } from "./modals/SettingsModal";
-import { ChartTableRoom } from "./screens/ChartTableRoom";
-import { HarborLobby } from "./screens/HarborLobby";
+import {
+  applyAuthenticatedMusicDefault,
+  enableMusicByDefault,
+  playSfx
+} from "../audio/soundEngine";
+import { createMatchBoardCallbacks } from "./hud/matchBoardCallbacks";
 import { TitleScreen } from "./screens/TitleScreen";
-import { VictoryOverlay } from "./screens/VictoryOverlay";
 import "./styles/screens.css";
+
+const MatchHud = lazy(() => import("./hud/MatchHud").then((m) => ({ default: m.MatchHud })));
+const AdminModal = lazy(() =>
+  import("./modals/AdminModal").then((m) => ({ default: m.AdminModal }))
+);
+const CodexModal = lazy(() =>
+  import("./modals/CodexModal").then((m) => ({ default: m.CodexModal }))
+);
+const SettingsModal = lazy(() =>
+  import("./modals/SettingsModal").then((m) => ({ default: m.SettingsModal }))
+);
+const ChartTableRoom = lazy(() =>
+  import("./screens/ChartTableRoom").then((m) => ({ default: m.ChartTableRoom }))
+);
+const HarborLobby = lazy(() =>
+  import("./screens/HarborLobby").then((m) => ({ default: m.HarborLobby }))
+);
+const VictoryOverlay = lazy(() =>
+  import("./screens/VictoryOverlay").then((m) => ({ default: m.VictoryOverlay }))
+);
 
 export function GameShell() {
   const { t } = useI18n();
@@ -38,6 +56,16 @@ export function GameShell() {
   useEffect(() => {
     void bootstrapSession();
   }, []);
+
+  useEffect(() => {
+    if (!bootstrapped) {
+      return;
+    }
+    if (user) {
+      applyAuthenticatedMusicDefault();
+    }
+    enableMusicByDefault();
+  }, [bootstrapped, user?.id]);
 
   useEffect(() => {
     if (user) {
@@ -195,12 +223,12 @@ export function GameShell() {
         <TitleScreen />
       ) : activeMatchId ? (
         snapshot ? (
-          <>
+          <Suspense fallback={null}>
             <MatchHud snapshot={snapshot} onLeaveMatch={handleLeaveMatch} />
             {snapshot.phase === "game_over" && (
               <VictoryOverlay snapshot={snapshot} onReturnToHarbor={handleLeaveMatch} />
             )}
-          </>
+          </Suspense>
         ) : (
           <div
             style={{
@@ -250,21 +278,27 @@ export function GameShell() {
           </div>
         )
       ) : activeRoom ? (
-        <ChartTableRoom onEnterMatch={handleEnterMatch} />
+        <Suspense fallback={null}>
+          <ChartTableRoom onEnterMatch={handleEnterMatch} />
+        </Suspense>
       ) : (
-        <HarborLobby onEnterMatch={handleEnterMatch} />
+        <Suspense fallback={null}>
+          <HarborLobby onEnterMatch={handleEnterMatch} />
+        </Suspense>
       )}
 
-      {openPanel === "settings" && <SettingsModal onClose={() => setOpenPanel("none")} />}
-      {openPanel === "codex" && (
-        <CodexModal
-          onClose={() => setOpenPanel("none")}
-          {...(codexScenarioId ? { initialScenarioId: codexScenarioId } : {})}
-        />
-      )}
-      {openPanel === "admin" && user?.role === "admin" && (
-        <AdminModal onClose={() => setOpenPanel("none")} />
-      )}
+      <Suspense fallback={null}>
+        {openPanel === "settings" && <SettingsModal onClose={() => setOpenPanel("none")} />}
+        {openPanel === "codex" && (
+          <CodexModal
+            onClose={() => setOpenPanel("none")}
+            {...(codexScenarioId ? { initialScenarioId: codexScenarioId } : {})}
+          />
+        )}
+        {openPanel === "admin" && user?.role === "admin" && (
+          <AdminModal onClose={() => setOpenPanel("none")} />
+        )}
+      </Suspense>
     </div>
   );
 }

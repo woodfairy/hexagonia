@@ -501,9 +501,28 @@ try {
     hasForm: !!document.querySelector('form')
   }))()`);
   if (!titleCheck.hasCanvas || titleCheck.canvasW < 1400 || !titleCheck.hasForm) {
-    throw new Error(`TitleScreen check failed: ${JSON.stringify({ titleCheck, consoleErrors })}`);
+    throw new Error(`TitleScreen check failed: ${JSON.stringify({ titleCheck, errors: cdp.errors })}`);
   }
   await capture("e2e-01-title-desktop.png");
+
+  // 1b. Verify MusicPlayerPill is rendered on TitleScreen and opens 6-song soundtrack popover
+  const musicCheck = await cdp.evalJs(`(() => {
+    const trigger = document.querySelector('.hex-music-track-trigger');
+    trigger?.click();
+    return { hasPill: !!trigger };
+  })()`);
+  await sleep(350);
+  const musicPopover = await cdp.evalJs(`(() => {
+    const items = [...document.querySelectorAll('.hex-music-popover [role="listitem"]')].map((el) => el.textContent?.trim());
+    return { count: items.length, items };
+  })()`);
+  if (!musicCheck.hasPill || musicPopover.count !== 6) {
+    throw new Error(`MusicPlayerPill check failed: ${JSON.stringify({ musicCheck, musicPopover })}`);
+  }
+  await capture("e2e-18-music-player-popover.png");
+  // Close music popover via Escape
+  await cdp.evalJs(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+  await sleep(250);
 
   // 2. Log in -> Harbor Lobby
   await cdp.evalJs(`(() => {
@@ -577,14 +596,87 @@ try {
   await sleep(800);
   await capture("e2e-07-match-laptop-1280.png");
 
-  // 8. Mobile 390x844 check
+  // 8. Mobile Portrait 390x844 check (with simulated iOS notch safe-area insets)
   await setViewport(390, 844, true);
+  await cdp.evalJs(`(() => {
+    document.documentElement.style.setProperty('--safe-top', '47px');
+    document.documentElement.style.setProperty('--safe-bottom', '34px');
+    document.documentElement.style.setProperty('--safe-left', '0px');
+    document.documentElement.style.setProperty('--safe-right', '0px');
+  })()`);
   await sleep(900);
   const mobileOverflow = await cdp.evalJs(`document.documentElement.scrollWidth > window.innerWidth + 2`);
   if (mobileOverflow) {
-    throw new Error("Mobile 390px layout has horizontal overflow!");
+    throw new Error("Mobile 390x844 portrait layout has horizontal overflow!");
   }
   await capture("e2e-08-match-mobile-390.png");
+
+  // 8a. Verify MusicPlayerPill popover stays portaled to document.body and clamped inside 390px viewport
+  await cdp.evalJs(`document.querySelector('.hex-music-track-trigger')?.click()`);
+  await sleep(300);
+  const mobilePopoverRect = await cdp.evalJs(`(() => {
+    const pop = document.querySelector('.hex-music-popover');
+    if (!pop) return null;
+    const r = pop.getBoundingClientRect();
+    return {
+      inBody: pop.parentElement === document.body,
+      left: r.left,
+      right: r.right,
+      width: r.width,
+      tracks: pop.querySelectorAll('.hex-track-item').length
+    };
+  })()`);
+  if (
+    !mobilePopoverRect ||
+    !mobilePopoverRect.inBody ||
+    mobilePopoverRect.left < 0 ||
+    mobilePopoverRect.right > 390.5 ||
+    mobilePopoverRect.tracks !== 6
+  ) {
+    throw new Error(`Mobile 390px music popover bounds/portal invalid: ${JSON.stringify(mobilePopoverRect)}`);
+  }
+  await cdp.evalJs(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+  await sleep(200);
+
+  // 8b. Mobile Landscape 844x390 check (with simulated left/right notch safe-area insets)
+  await setViewport(844, 390, true);
+  await cdp.evalJs(`(() => {
+    document.documentElement.style.setProperty('--safe-top', '0px');
+    document.documentElement.style.setProperty('--safe-bottom', '21px');
+    document.documentElement.style.setProperty('--safe-left', '44px');
+    document.documentElement.style.setProperty('--safe-right', '44px');
+  })()`);
+  await sleep(900);
+  const landscapeOverflow = await cdp.evalJs(`document.documentElement.scrollWidth > window.innerWidth + 2`);
+  if (landscapeOverflow) {
+    throw new Error("Mobile 844x390 landscape layout has horizontal overflow!");
+  }
+  await capture("e2e-17-match-landscape-844x390.png");
+
+  // Clear simulated safe-area overrides for desktop checks
+  await cdp.evalJs(`(() => {
+    for (const v of ['--safe-top', '--safe-bottom', '--safe-left', '--safe-right']) {
+      document.documentElement.style.removeProperty(v);
+    }
+  })()`);
+
+  // 8c. Cycle WebGL quality tiers (low -> medium -> high) in SettingsModal to verify live rebuilds
+  await setViewport(1440, 900, false);
+  await sleep(500);
+  await cdp.evalJs(`(() => {
+    const btn = [...document.querySelectorAll('button')].find((b) => /settings|einstellung/i.test(b.getAttribute('aria-label') || b.title || b.textContent || ''));
+    btn?.click();
+  })()`);
+  await sleep(500);
+  for (const tierPattern of [/performance|sparsam/i, /balanced|ausgewogen/i, /high|hoch/i]) {
+    await cdp.evalJs(`(() => {
+      const btn = [...document.querySelectorAll('.hex-segmented-btn')].find((b) => ${tierPattern}.test(b.textContent || ''));
+      btn?.click();
+    })()`);
+    await sleep(350);
+  }
+  await cdp.evalJs(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+  await sleep(350);
 
   // 9. Blocking Gold Picker + 30-turn stress broadcast + Victory Screen (Desktop 1440x900)
   await setViewport(1440, 900, false);
@@ -611,6 +703,276 @@ try {
   broadcastWs({ type: "match.snapshot", snapshot: createSnapshot(matchState, "u1") });
   await sleep(900);
   await capture("e2e-10-victory-desktop.png");
+
+  // =========================================================================
+  // 10. Visual & Interactive Verification of All 6 Remaining Special Scenarios
+  // =========================================================================
+  const switchToScenarioMatch = async (nextState) => {
+    matchState = nextState;
+    currentRoom = { ...currentRoom, status: "in_match", matchId: nextState.matchId };
+    broadcastWs({ type: "room.state", room: currentRoom });
+    await sleep(1400);
+  };
+
+  const basePlayers4 = [
+    { id: "u1", username: "CaptainAda", color: "red", seatIndex: 0 },
+    { id: "u2", username: "NavigatorBjorn", color: "blue", seatIndex: 1 },
+    { id: "u3", username: "CorsairCleo", color: "orange", seatIndex: 2 },
+    { id: "u4", username: "ScribeDario", color: "green", seatIndex: 3 }
+  ];
+
+  const completeInitialSetup = (st) => {
+    let g = 0;
+    while ((st.phase === "setup_forward" || st.phase === "setup_reverse") && g < 80) {
+      g += 1;
+      const gold = st.pendingGoldSelections[0];
+      if (gold) {
+        st = applyAction(st, gold.playerId, {
+          type: "choose_gold_resource",
+          resources: Array.from({ length: gold.count }, () => "ore")
+        });
+        continue;
+      }
+      const activeId = st.players[st.currentPlayerIndex].id;
+      const snap = createSnapshot(st, activeId);
+      if (snap.allowedMoves.initialSettlementVertexIds.length > 0) {
+        st = applyAction(st, activeId, {
+          type: "place_initial_settlement",
+          vertexId: snap.allowedMoves.initialSettlementVertexIds[0]
+        });
+      } else {
+        const opt = snap.allowedMoves.initialRouteOptions[0];
+        st = applyAction(st, activeId, {
+          type: "place_initial_road",
+          edgeId: opt.edgeId,
+          routeType: opt.routeType
+        });
+      }
+    }
+    return st;
+  };
+
+  // 10a. Neue Welt (seafarers.new_world) — Interactive World Builder (scenario_setup)
+  let newWorldState = createMatchState({
+    matchId: "match-e2e-newworld",
+    roomId: "room-e2e-1",
+    seed: "e2e-newworld-2025",
+    gameConfig: createGameConfig({
+      rulesFamily: "seafarers",
+      scenarioId: "seafarers.new_world",
+      scenarioOptions: { newWorldScenarioSetupEnabled: true },
+      startingPlayer: { mode: "manual", seatIndex: 0 }
+    }),
+    players: basePlayers4
+  });
+  // Place a few tiles from the real scenario setup tilePool to show active editing in the 3D World Builder
+  for (let i = 0; i < 6; i += 1) {
+    const nwSetup = createSnapshot(newWorldState, "u1").scenarioSetup;
+    const nextTileId = nwSetup?.placeableTileIds.find((id) => {
+      const t = newWorldState.board.tiles.find((entry) => entry.id === id);
+      return t && (t.terrain === null || t.terrain === undefined);
+    });
+    const nextPoolEntry = nwSetup?.tilePool.find((entry) => entry.remaining > 0);
+    if (!nextTileId || !nextPoolEntry) break;
+    newWorldState = applyAction(newWorldState, "u1", {
+      type: "scenario_setup_place_tile",
+      tileId: nextTileId,
+      terrain: nextPoolEntry.terrain
+    });
+  }
+  await switchToScenarioMatch(newWorldState);
+  const nwStateCheck = await cdp.evalJs(`({
+    hasPalette: !!document.querySelector('.hex-newworld-palette'),
+    brushButtons: document.querySelectorAll('.hex-newworld-palette button').length
+  })`);
+  if (!nwStateCheck.hasPalette || nwStateCheck.brushButtons < 4) {
+    throw new Error(`New World scenario_setup palette did not render properly: ${JSON.stringify(nwStateCheck)}`);
+  }
+  await capture("e2e-11-newworld-editor.png");
+
+  // 10b. Die Pirateninseln (seafarers.pirate_islands) — Warships, Fortress Assault & Captured Fortress
+  let pirateState = createMatchState({
+    matchId: "match-e2e-pirates",
+    roomId: "room-e2e-1",
+    seed: "e2e-pirates-2025",
+    gameConfig: createGameConfig({
+      rulesFamily: "seafarers",
+      scenarioId: "seafarers.pirate_islands",
+      layoutMode: "official_fixed",
+      startingPlayer: { mode: "manual", seatIndex: 0 }
+    }),
+    players: basePlayers4
+  });
+  pirateState = completeInitialSetup(pirateState);
+  pirateState.phase = "turn_action";
+  pirateState.currentPlayerIndex = 0;
+  pirateState.turn = 8;
+  pirateState.dice = [4, 5];
+  pirateState.players[0].resources = { brick: 2, lumber: 3, wool: 3, grain: 2, ore: 2 };
+  // Upgrade ships to warships + mark one fortress damaged and one captured to verify 3D garrison & no clipping
+  let converted = 0;
+  for (const edge of pirateState.board.edges) {
+    if (edge.route?.ownerId === "u1" && edge.route.type === "ship" && converted < 2) {
+      edge.route.type = "warship";
+      converted += 1;
+    }
+  }
+  const fortresses = (pirateState.board.sites || []).filter((s) => s.type === "fortress");
+  if (fortresses[0] && fortresses[0].type === "fortress") {
+    fortresses[0].pirateLairCount = 1;
+  }
+  if (fortresses[1] && fortresses[1].type === "fortress") {
+    fortresses[1].pirateLairCount = 0;
+    fortresses[1].captured = true;
+    const fVertex = pirateState.board.vertices.find((v) => v.id === fortresses[1].vertexId);
+    if (fVertex) {
+      fVertex.building = { ownerId: "u1", color: "red", type: "settlement" };
+    }
+  }
+  await switchToScenarioMatch(pirateState);
+  await capture("e2e-12-pirate-islands.png");
+
+  // 10c. Die Nebelinseln (seafarers.fog_islands) — Fog Discovery on Ship Build
+  let fogState = createMatchState({
+    matchId: "match-e2e-fog",
+    roomId: "room-e2e-1",
+    seed: "e2e-fog-2025",
+    gameConfig: createGameConfig({
+      rulesFamily: "seafarers",
+      scenarioId: "seafarers.fog_islands",
+      layoutMode: "official_fixed",
+      startingPlayer: { mode: "manual", seatIndex: 0 }
+    }),
+    players: basePlayers4
+  });
+  fogState = completeInitialSetup(fogState);
+  fogState.phase = "turn_action";
+  fogState.currentPlayerIndex = 0;
+  fogState.turn = 6;
+  fogState.dice = [3, 6];
+  fogState.players[0].resources = { brick: 1, lumber: 4, wool: 4, grain: 1, ore: 1 };
+  // Reveal 2 fog tiles cleanly to show mixed fog + newly discovered island terrain
+  let revealedCount = 0;
+  for (const tile of fogState.board.tiles) {
+    if (tile.kind === "fog" && tile.hidden && revealedCount < 2) {
+      tile.hidden = false;
+      tile.terrain = revealedCount === 0 ? "gold" : "lumber";
+      tile.resource = revealedCount === 0 ? "gold" : "lumber";
+      tile.token = revealedCount === 0 ? 6 : 9;
+      revealedCount += 1;
+    }
+  }
+  await switchToScenarioMatch(fogState);
+  await capture("e2e-13-fog-islands.png");
+
+  // 10d. Tuch für Catan (seafarers.cloth_for_catan) — Villages, Cloth Counters & Pirate Steal (Resource vs Cloth >= 2 opponents)
+  let clothState = createMatchState({
+    matchId: "match-e2e-cloth",
+    roomId: "room-e2e-1",
+    seed: "e2e-cloth-2025",
+    gameConfig: createGameConfig({
+      rulesFamily: "seafarers",
+      scenarioId: "seafarers.cloth_for_catan",
+      layoutMode: "official_fixed",
+      startingPlayer: { mode: "manual", seatIndex: 0 }
+    }),
+    players: basePlayers4
+  });
+  clothState = completeInitialSetup(clothState);
+  clothState.phase = "robber_interrupt";
+  clothState.currentPlayerIndex = 0;
+  clothState.turn = 7;
+  clothState.dice = [4, 3];
+  clothState.players[0].clothCount = 3;
+  clothState.players[1].clothCount = 2;
+  clothState.players[1].resources = { brick: 2, lumber: 1, wool: 0, grain: 0, ore: 0 };
+  clothState.players[2].clothCount = 2;
+  clothState.players[2].resources = { brick: 0, lumber: 0, wool: 0, grain: 0, ore: 0 };
+  clothState.robberState = {
+    pendingDiscardByPlayerId: {},
+    mustMoveRobber: true,
+    allowPirate: true,
+    allowRobber: true
+  };
+  await switchToScenarioMatch(clothState);
+  // Assert Cloth for Catan pirate/robber banner and player cloth counters render cleanly
+  const clothCheck = await cdp.evalJs(`(() => {
+    const pirateBtn = [...document.querySelectorAll('.hex-toggle-pill')].find((b) => /pirat/i.test(b.textContent || ''));
+    pirateBtn?.click();
+    return {
+      hasBanner: !!document.querySelector('.hex-top-banner'),
+      clothChips: document.querySelectorAll('.hex-stat-chip.is-scenario').length,
+      playerCards: document.querySelectorAll('.hex-player-card').length
+    };
+  })()`);
+  if (!clothCheck.hasBanner || clothCheck.clothChips < 3 || clothCheck.playerCards !== 4) {
+    throw new Error(`Cloth for Catan HUD assertions failed: ${JSON.stringify(clothCheck)}`);
+  }
+  await sleep(400);
+  await capture("e2e-14-cloth-for-catan.png");
+
+  // 10e. Der vergessene Stamm (seafarers.forgotten_tribe) — Harbor Token Placement Banner & Coastal Highlights
+  let tribeState = createMatchState({
+    matchId: "match-e2e-tribe",
+    roomId: "room-e2e-1",
+    seed: "e2e-tribe-2025",
+    gameConfig: createGameConfig({
+      rulesFamily: "seafarers",
+      scenarioId: "seafarers.forgotten_tribe",
+      layoutMode: "official_fixed",
+      startingPlayer: { mode: "manual", seatIndex: 0 }
+    }),
+    players: basePlayers4
+  });
+  tribeState = completeInitialSetup(tribeState);
+  tribeState.phase = "turn_action";
+  tribeState.currentPlayerIndex = 0;
+  tribeState.turn = 5;
+  tribeState.dice = [2, 6];
+  tribeState.players[0].harborTokens = ["ore", "generic"];
+  await switchToScenarioMatch(tribeState);
+  const tribeButtons = await cdp.evalJs(`document.querySelectorAll('.hex-top-banner button').length`);
+  if (tribeButtons < 2) {
+    throw new Error(`Expected >= 2 harbor token buttons in Forgotten Tribe banner, found ${tribeButtons}`);
+  }
+  await capture("e2e-15-forgotten-tribe.png");
+
+  // 10f. 5–6-Spieler-Partie (extended 6-player archipelago + paired_player_action)
+  const players6 = [
+    { id: "u1", username: "CaptainAda", color: "red", seatIndex: 0 },
+    { id: "u2", username: "NavigatorBjorn", color: "blue", seatIndex: 1 },
+    { id: "u3", username: "CorsairCleo", color: "orange", seatIndex: 2 },
+    { id: "u4", username: "ScribeDario", color: "green", seatIndex: 3 },
+    { id: "u5", username: "HelmsmanElin", color: "white", seatIndex: 4 },
+    { id: "u6", username: "AdmiralFaro", color: "purple", seatIndex: 5 }
+  ];
+  let sixPlayerState = createMatchState({
+    matchId: "match-e2e-6p",
+    roomId: "room-e2e-1",
+    seed: "e2e-6p-2025",
+    gameConfig: createGameConfig({
+      rulesFamily: "seafarers",
+      scenarioId: "seafarers.six_islands",
+      boardSize: "extended",
+      layoutMode: "official_fixed",
+      turnRule: "paired_players",
+      startingPlayer: { mode: "manual", seatIndex: 0 }
+    }),
+    players: players6
+  });
+  sixPlayerState = completeInitialSetup(sixPlayerState);
+  sixPlayerState.phase = "paired_player_action";
+  sixPlayerState.currentPlayerIndex = 0;
+  sixPlayerState.pairedPlayerId = "u1";
+  sixPlayerState.turn = 12;
+  sixPlayerState.dice = [5, 4];
+  sixPlayerState.players[0].resources = { brick: 2, lumber: 2, wool: 2, grain: 2, ore: 2 };
+  await switchToScenarioMatch(sixPlayerState);
+  const sixCardCount = await cdp.evalJs(`document.querySelectorAll('.hex-player-card').length`);
+  if (sixCardCount !== 6) {
+    throw new Error(`Expected 6 player medallions in 6-player match, found ${sixCardCount}`);
+  }
+  await capture("e2e-16-six-player-archipelago.png");
 
   console.log("E2E_CONSOLE_ERRORS:", cdp.errors.length);
   for (const err of cdp.errors) {

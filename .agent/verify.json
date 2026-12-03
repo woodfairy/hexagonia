@@ -53,7 +53,7 @@
       ]
     },
     "server-test": {
-      "description": "Run @hexagonia/server automated tests (supports --filter).",
+      "description": "Run @hexagonia/server automated unit tests (supports --filter).",
       "cost": "fast",
       "allow_filters": true,
       "resources": ["cpu"],
@@ -65,8 +65,33 @@
         ["corepack", "pnpm", "--filter", "@hexagonia/server", "run", "test:unit"]
       ]
     },
+    "server-pg-integration": {
+      "description": "Run @hexagonia/server PostgreSQL 16 + HTTP + WebSocket integration tests (ephemeral PG16 container or DATABASE_URL).",
+      "cost": "normal",
+      "resources": ["cpu", "integration"],
+      "setup": [
+        ["corepack", "pnpm", "install", "--frozen-lockfile", "--prefer-offline"],
+        ["corepack", "pnpm", "--filter", "@hexagonia/shared", "--filter", "@hexagonia/rules", "run", "build"]
+      ],
+      "commands": [
+        ["corepack", "pnpm", "--filter", "@hexagonia/server", "run", "test:integration"]
+      ]
+    },
+    "web-test": {
+      "description": "Run @hexagonia/web vitest unit test suite (supports --filter).",
+      "cost": "fast",
+      "allow_filters": true,
+      "resources": ["cpu"],
+      "setup": [
+        ["corepack", "pnpm", "install", "--frozen-lockfile", "--prefer-offline"],
+        ["corepack", "pnpm", "--filter", "@hexagonia/shared", "run", "build"]
+      ],
+      "commands": [
+        ["corepack", "pnpm", "--filter", "@hexagonia/web", "exec", "vitest", "run"]
+      ]
+    },
     "web-build": {
-      "description": "Build @hexagonia/web production bundle.",
+      "description": "Build @hexagonia/web production and profiling bundles.",
       "cost": "normal",
       "resources": ["cpu"],
       "setup": [
@@ -74,11 +99,12 @@
         ["corepack", "pnpm", "--filter", "@hexagonia/shared", "--filter", "@hexagonia/rules", "run", "build"]
       ],
       "commands": [
-        ["corepack", "pnpm", "--filter", "@hexagonia/web", "run", "build"]
+        ["corepack", "pnpm", "--filter", "@hexagonia/web", "run", "build"],
+        ["corepack", "pnpm", "--filter", "@hexagonia/web", "run", "build:profiling"]
       ]
     },
     "web-e2e": {
-      "description": "Run headless Chromium WebGL + UI end-to-end and multi-viewport visual verification against @hexagonia/web dist and @hexagonia/rules.",
+      "description": "Run headless Chromium WebGL + UI end-to-end and multi-viewport visual verification across all Seafarers scenarios and Music Player.",
       "cost": "slow",
       "resources": ["cpu"],
       "setup": [
@@ -88,6 +114,18 @@
       ],
       "commands": [
         ["node", "apps/web/scripts/e2e-visual-verify.mjs"]
+      ]
+    },
+    "web-multiplayer-e2e": {
+      "description": "Run real 3-browser Chromium E2E against live Fastify server and PostgreSQL 16 (auth, room, trade, concurrent 7-discard, pirate/robber, server restart WS reconnect, match.unsubscribe).",
+      "cost": "slow",
+      "resources": ["cpu", "integration"],
+      "setup": [
+        ["corepack", "pnpm", "install", "--frozen-lockfile", "--prefer-offline"],
+        ["corepack", "pnpm", "-r", "run", "build"]
+      ],
+      "commands": [
+        ["node", "apps/web/scripts/e2e-multiplayer-verify.mjs"]
       ]
     },
     "full": {
@@ -101,7 +139,8 @@
         ["corepack", "pnpm", "-r", "run", "build"],
         ["corepack", "pnpm", "-r", "run", "typecheck"],
         ["corepack", "pnpm", "--filter", "@hexagonia/rules", "exec", "vitest", "run"],
-        ["corepack", "pnpm", "--filter", "@hexagonia/server", "run", "test:unit"]
+        ["corepack", "pnpm", "--filter", "@hexagonia/server", "run", "test:unit"],
+        ["corepack", "pnpm", "--filter", "@hexagonia/web", "exec", "vitest", "run"]
       ]
     }
   },
@@ -130,8 +169,8 @@
       },
       {
         "paths": ["apps/web/**", "assets/**"],
-        "fast": ["typecheck"],
-        "targeted": ["typecheck", "web-build"]
+        "fast": ["typecheck", "web-test"],
+        "targeted": ["typecheck", "web-test", "web-build"]
       }
     ]
   }

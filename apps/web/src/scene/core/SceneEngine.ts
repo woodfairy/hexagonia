@@ -49,11 +49,19 @@ import { DiceTray3D } from "./DiceTray3D";
 import { createPieceFactory } from "../models/PieceFactory";
 import { createWorldEntities } from "../models/WorldEntities";
 import { createEffectsManager } from "../animations/EffectsManager";
-import {
-  createLandingArchipelagoBoard,
-  createScenarioPreviewBoard,
-  createShowcaseBoardData
-} from "../models/ShowcaseBoard";
+
+type ShowcaseBoardModule = typeof import("../models/ShowcaseBoard");
+let showcaseBoardModulePromise: Promise<ShowcaseBoardModule> | null = null;
+
+function loadShowcaseBoardModule(): Promise<ShowcaseBoardModule> {
+  if (!showcaseBoardModulePromise) {
+    showcaseBoardModulePromise = import("../models/ShowcaseBoard").catch((error: unknown) => {
+      showcaseBoardModulePromise = null;
+      throw error;
+    });
+  }
+  return showcaseBoardModulePromise;
+}
 
 interface TileEntry {
   terrainKey: string;
@@ -339,6 +347,7 @@ export class SceneEngine {
   // Mode, board, and quality state
   private currentMode: SceneModeConfig["mode"] = "landing";
   private currentPreviewKey = "";
+  private previewRequestSeq = 0;
   private currentBoardIdentity = "";
   private currentIsScenarioSetup = false;
   private currentQualityTier: QualityTier;
@@ -759,8 +768,20 @@ export class SceneEngine {
       this.currentMatchId = null;
       if (modeChanged || !this.currentBoard) {
         this.currentPreviewKey = "landing";
-        const data = createLandingArchipelagoBoard();
-        this.applyBoard(extractBoard(data), extractPirateOnFrame(data), null, true, "landing", false);
+        const requestSeq = ++this.previewRequestSeq;
+        void loadShowcaseBoardModule()
+          .then((mod) => {
+            if (this.disposed || this.previewRequestSeq !== requestSeq || this.currentMode !== "landing") {
+              return;
+            }
+            const data = mod.createLandingArchipelagoBoard();
+            this.applyBoard(extractBoard(data), extractPirateOnFrame(data), null, true, "landing", false);
+          })
+          .catch(() => {
+            if (!this.disposed && this.previewRequestSeq === requestSeq) {
+              this.currentPreviewKey = "";
+            }
+          });
       }
       return;
     }
@@ -772,8 +793,20 @@ export class SceneEngine {
       this.currentMatchId = null;
       if (modeChanged || !this.currentBoard) {
         this.currentPreviewKey = "showcase";
-        const data = createShowcaseBoardData();
-        this.applyBoard(data.board, data.pirateOnFrame, null, true, "showcase", false);
+        const requestSeq = ++this.previewRequestSeq;
+        void loadShowcaseBoardModule()
+          .then((mod) => {
+            if (this.disposed || this.previewRequestSeq !== requestSeq || this.currentMode !== "showcase") {
+              return;
+            }
+            const data = mod.createShowcaseBoardData();
+            this.applyBoard(data.board, data.pirateOnFrame, null, true, "showcase", false);
+          })
+          .catch(() => {
+            if (!this.disposed && this.previewRequestSeq === requestSeq) {
+              this.currentPreviewKey = "";
+            }
+          });
       }
       return;
     }
@@ -788,13 +821,31 @@ export class SceneEngine {
       const previewKey = `preview:${scenarioId}:${playerCount}`;
       if (modeChanged || this.currentPreviewKey !== previewKey) {
         this.currentPreviewKey = previewKey;
-        const data = createScenarioPreviewBoard(scenarioId, playerCount);
-        this.applyBoard(extractBoard(data), extractPirateOnFrame(data), null, false, previewKey, false);
+        const requestSeq = ++this.previewRequestSeq;
+        void loadShowcaseBoardModule()
+          .then((mod) => {
+            if (
+              this.disposed ||
+              this.previewRequestSeq !== requestSeq ||
+              this.currentMode !== "room_preview" ||
+              this.currentPreviewKey !== previewKey
+            ) {
+              return;
+            }
+            const data = mod.createScenarioPreviewBoard(scenarioId, playerCount);
+            this.applyBoard(extractBoard(data), extractPirateOnFrame(data), null, false, previewKey, false);
+          })
+          .catch(() => {
+            if (!this.disposed && this.previewRequestSeq === requestSeq) {
+              this.currentPreviewKey = "";
+            }
+          });
       }
       return;
     }
 
     // Live "match" mode
+    this.previewRequestSeq += 1;
     this.cameraRig.setAutoOrbit(false);
     this.currentPreviewKey = "";
     const snapshot: MatchSnapshot | null = config.snapshot ?? null;

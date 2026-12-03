@@ -38,6 +38,11 @@ import {
 } from "../../state/hudStore";
 import { dispatchMatchAction, matchStore } from "../../state/matchStore";
 import { useStore } from "../../state/store";
+import {
+  resolveEffectivePirateStealType,
+  resolveInitialPirateStealType,
+  resolvePirateStealTypeOnVictimChange
+} from "./pirateStealHelpers";
 
 export interface BlockingPromptsProps {
   snapshot: MatchSnapshot;
@@ -76,27 +81,6 @@ export function BlockingPrompts({ snapshot }: BlockingPromptsProps): ReactElemen
   const [selectedVictimId, setSelectedVictimId] = useState<string | null>(null);
   const [selectedStealType, setSelectedStealType] = useState<PirateStealType>("resource");
 
-  const getAllowedPirateStealTypes = (victimId: string | null): PirateStealType[] => {
-    if (!victimId) {
-      return [];
-    }
-    const target = playerById.get(victimId);
-    if (!target) {
-      return [];
-    }
-    const types: PirateStealType[] = [];
-    if (target.resourceCount > 0) {
-      types.push("resource");
-    }
-    if (
-      snapshot.gameConfig.scenarioId === "seafarers.cloth_for_catan" &&
-      (target.clothCount ?? 0) > 0
-    ) {
-      types.push("cloth");
-    }
-    return types;
-  };
-
   useEffect(() => {
     if (!hud.stealPrompt) {
       setSelectedVictimId(null);
@@ -105,24 +89,9 @@ export function BlockingPrompts({ snapshot }: BlockingPromptsProps): ReactElemen
     }
     const firstTargetId = hud.stealPrompt.targetPlayerIds[0] ?? null;
     setSelectedVictimId(firstTargetId);
-    if (hud.stealPrompt.occupant === "pirate" && firstTargetId) {
-      const target = matchStore
-        .getState()
-        .snapshot?.players.find((p) => p.id === firstTargetId);
-      const isClothScenario =
-        matchStore.getState().snapshot?.gameConfig.scenarioId === "seafarers.cloth_for_catan";
-      if (target) {
-        if (target.resourceCount > 0) {
-          setSelectedStealType("resource");
-        } else if (isClothScenario && (target.clothCount ?? 0) > 0) {
-          setSelectedStealType("cloth");
-        } else {
-          setSelectedStealType("resource");
-        }
-        return;
-      }
-    }
-    setSelectedStealType(hud.stealPrompt.pirateStealTypes?.[0] ?? "resource");
+    setSelectedStealType(
+      resolveInitialPirateStealType(matchStore.getState().snapshot, hud.stealPrompt, firstTargetId)
+    );
   }, [hud.stealPrompt]);
 
   // Local state for Year of Plenty & Monopoly
@@ -795,15 +764,9 @@ export function BlockingPrompts({ snapshot }: BlockingPromptsProps): ReactElemen
                         playSfx("ui_click");
                         setSelectedVictimId(targetId);
                         if (stealPrompt.occupant === "pirate") {
-                          if (selectedStealType === "cloth" && (target.clothCount ?? 0) <= 0) {
-                            setSelectedStealType("resource");
-                          } else if (
-                            selectedStealType === "resource" &&
-                            target.resourceCount <= 0 &&
-                            (target.clothCount ?? 0) > 0
-                          ) {
-                            setSelectedStealType("cloth");
-                          }
+                          setSelectedStealType(
+                            resolvePirateStealTypeOnVictimChange(snapshot, targetId, selectedStealType)
+                          );
                         }
                       }}
                     >
@@ -833,16 +796,12 @@ export function BlockingPrompts({ snapshot }: BlockingPromptsProps): ReactElemen
               </div>
 
               {(() => {
-                const derivedTypes =
-                  stealPrompt.occupant === "pirate"
-                    ? getAllowedPirateStealTypes(selectedVictimId)
-                    : [];
-                const effectiveStealType: PirateStealType | undefined =
-                  derivedTypes.length === 0
-                    ? undefined
-                    : derivedTypes.includes(selectedStealType)
-                      ? selectedStealType
-                      : derivedTypes[0];
+                const { derivedTypes, effectiveStealType } = resolveEffectivePirateStealType(
+                  snapshot,
+                  stealPrompt.occupant,
+                  selectedVictimId,
+                  selectedStealType
+                );
 
                 return (
                   <>

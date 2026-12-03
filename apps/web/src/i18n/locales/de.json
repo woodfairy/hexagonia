@@ -720,6 +720,11 @@
     "pauseMusic": "Musik pausieren",
     "nextTrack": "Nächster Titel",
     "prevTrack": "Vorheriger Titel",
+    "musicPlayer": "Musik-Player",
+    "modeCycle": "Playlist (Alle Songs)",
+    "modeSingle": "Einzeltitel wiederholen",
+    "awaitingTap": "Tippe zum Starten",
+    "paused": "Pausiert",
     "graphicsSection": "Grafik & Darstellung",
     "qualityTier": "Grafikqualität",
     "quality": {

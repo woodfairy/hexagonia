@@ -33,6 +33,7 @@ export interface SocketContext {
   user: AuthUser;
   roomId: string | null;
   matchId: string | null;
+  pendingMatchId: string | null;
   matchSubscriptionToken: number;
 }
 
@@ -48,6 +49,7 @@ export class RealtimeHub {
   private readonly pendingRoomEvictions = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly pendingMatchEvictions = new Map<string, ReturnType<typeof setTimeout>>();
   private roomLifecycle: RoomLifecycleService | null = null;
+  private disposed = false;
 
   constructor(
     private readonly db: RealtimeHubDatabase,
@@ -64,15 +66,55 @@ export class RealtimeHub {
       user,
       roomId: null,
       matchId: null,
+      pendingMatchId: null,
       matchSubscriptionToken: 0
     };
-    this.contexts.add(context);
+    if (!this.disposed) {
+      this.contexts.add(context);
+    }
     return context;
+  }
+
+  dispose(): void {
+    this.disposed = true;
+
+    for (const context of this.contexts) {
+      context.matchSubscriptionToken += 1;
+      context.roomId = null;
+      context.matchId = null;
+      context.pendingMatchId = null;
+    }
+
+    for (const timeout of this.pendingMatchDisconnects.values()) {
+      clearTimeout(timeout);
+    }
+    this.pendingMatchDisconnects.clear();
+
+    for (const timeout of this.pendingRoomEvictions.values()) {
+      clearTimeout(timeout);
+    }
+    this.pendingRoomEvictions.clear();
+
+    for (const timeout of this.pendingMatchEvictions.values()) {
+      clearTimeout(timeout);
+    }
+    this.pendingMatchEvictions.clear();
+
+    this.contexts.clear();
+    this.roomSubscribers.clear();
+    this.matchSubscribers.clear();
+    this.activeMatches.clear();
   }
 
   async unregisterConnection(context: SocketContext): Promise<void> {
     this.contexts.delete(context);
     context.matchSubscriptionToken += 1;
+    context.pendingMatchId = null;
+    if (this.disposed) {
+      context.roomId = null;
+      context.matchId = null;
+      return;
+    }
     try {
       await this.unsubscribeRoom(context);
     } catch (error) {
@@ -87,7 +129,13 @@ export class RealtimeHub {
   }
 
   async subscribeRoom(context: SocketContext, roomId: string): Promise<void> {
+    if (this.disposed || !this.contexts.has(context)) {
+      return;
+    }
     await this.unsubscribeRoom(context);
+    if (this.disposed || !this.contexts.has(context)) {
+      return;
+    }
     context.roomId = roomId;
     this.clearPendingRoomEviction(roomId, context.user.id);
 
@@ -97,6 +145,9 @@ export class RealtimeHub {
     this.roomSubscribers.get(roomId)!.add(context);
 
     const room = await this.db.getRoom(roomId);
+    if (this.disposed || !this.contexts.has(context) || context.roomId !== roomId) {
+      return;
+    }
     if (room) {
       this.send(context.socket, {
         type: "room.state",
@@ -108,52 +159,72 @@ export class RealtimeHub {
   }
 
   async subscribeMatch(context: SocketContext, matchId: string): Promise<void> {
-    await this.unsubscribeMatch(context);
-    if (!this.contexts.has(context)) {
+    if (this.disposed || !this.contexts.has(context)) {
       return;
     }
 
     const subscriptionToken = ++context.matchSubscriptionToken;
+    context.pendingMatchId = matchId;
+
+    await this.detachActiveMatch(context);
+    if (this.disposed || !this.contexts.has(context) || context.matchSubscriptionToken !== subscriptionToken) {
+      if (context.pendingMatchId === matchId && context.matchSubscriptionToken === subscriptionToken) {
+        context.pendingMatchId = null;
+      }
+      return;
+    }
 
     const subscribed = await this.withMatchLock(matchId, async () => {
-      if (!this.contexts.has(context) || context.matchSubscriptionToken !== subscriptionToken) {
-        return false;
-      }
-
-      const state = await this.getMatchState(matchId);
-      if (!state.players.some((player) => player.id === context.user.id)) {
-        this.send(context.socket, {
-          type: "match.error",
-          errorCode: "match.player_not_in_match"
-        });
-        return false;
-      }
-
-      const connectedState = updatePlayerConnection(state, context.user.id, true);
-      await this.db.saveMatchState(connectedState);
-      this.activeMatches.set(matchId, connectedState);
-
-      if (!this.contexts.has(context) || context.matchSubscriptionToken !== subscriptionToken) {
-        if (!this.hasActiveMatchSubscription(matchId, context.user.id)) {
-          this.scheduleMatchDisconnect(matchId, context.user.id);
-          this.startMatchEvictionTimer(matchId, context.user.id);
+      try {
+        if (this.disposed || !this.contexts.has(context) || context.matchSubscriptionToken !== subscriptionToken) {
+          return false;
         }
-        this.broadcastMatchState(connectedState);
-        return false;
-      }
 
-      this.clearPendingMatchDisconnect(matchId, context.user.id);
-      this.clearPendingMatchEviction(matchId, context.user.id);
-      context.matchId = matchId;
-      if (!this.matchSubscribers.has(matchId)) {
-        this.matchSubscribers.set(matchId, new Set());
+        const state = await this.getMatchState(matchId);
+        if (this.disposed || !this.contexts.has(context) || context.matchSubscriptionToken !== subscriptionToken) {
+          return false;
+        }
+        if (!state.players.some((player) => player.id === context.user.id)) {
+          this.send(context.socket, {
+            type: "match.error",
+            errorCode: "match.player_not_in_match"
+          });
+          return false;
+        }
+
+        const connectedState = updatePlayerConnection(state, context.user.id, true);
+        await this.db.saveMatchState(connectedState);
+        if (this.disposed) {
+          return false;
+        }
+        this.activeMatches.set(matchId, connectedState);
+
+        if (!this.contexts.has(context) || context.matchSubscriptionToken !== subscriptionToken) {
+          if (!this.hasActiveMatchSubscription(matchId, context.user.id)) {
+            this.scheduleMatchDisconnect(matchId, context.user.id);
+            this.startMatchEvictionTimer(matchId, context.user.id);
+          }
+          this.broadcastMatchState(connectedState);
+          return false;
+        }
+
+        this.clearPendingMatchDisconnect(matchId, context.user.id);
+        this.clearPendingMatchEviction(matchId, context.user.id);
+        context.matchId = matchId;
+        if (!this.matchSubscribers.has(matchId)) {
+          this.matchSubscribers.set(matchId, new Set());
+        }
+        this.matchSubscribers.get(matchId)!.add(context);
+        this.broadcastMatchState(connectedState);
+        return true;
+      } finally {
+        if (context.pendingMatchId === matchId && context.matchSubscriptionToken === subscriptionToken) {
+          context.pendingMatchId = null;
+        }
       }
-      this.matchSubscribers.get(matchId)!.add(context);
-      this.broadcastMatchState(connectedState);
-      return true;
     });
 
-    if (!subscribed) {
+    if (!subscribed || this.disposed) {
       return;
     }
 
@@ -267,39 +338,74 @@ export class RealtimeHub {
       return;
     }
 
-    const subscribers = this.roomSubscribers.get(context.roomId);
+    const roomId = context.roomId;
+    const subscribers = this.roomSubscribers.get(roomId);
     subscribers?.delete(context);
     if (subscribers && subscribers.size === 0) {
-      this.roomSubscribers.delete(context.roomId);
+      this.roomSubscribers.delete(roomId);
     }
 
-    const roomId = context.roomId;
     context.roomId = null;
+    if (this.disposed) {
+      return;
+    }
     await this.scheduleRoomEviction(roomId, context.user.id);
-    this.broadcastRoomPresence(roomId);
+    if (!this.disposed) {
+      this.broadcastRoomPresence(roomId);
+    }
   }
 
-  private async unsubscribeMatch(context: SocketContext): Promise<void> {
-    context.matchSubscriptionToken += 1;
+  private async detachActiveMatch(context: SocketContext): Promise<void> {
     if (!context.matchId) {
       return;
     }
 
-    const matchId = context.matchId;
-    const subscribers = this.matchSubscribers.get(matchId);
+    const activeMatchId = context.matchId;
+    const subscribers = this.matchSubscribers.get(activeMatchId);
     subscribers?.delete(context);
     if (subscribers && subscribers.size === 0) {
-      this.matchSubscribers.delete(matchId);
+      this.matchSubscribers.delete(activeMatchId);
     }
 
     context.matchId = null;
-
-    if (!this.hasActiveMatchSubscription(matchId, context.user.id)) {
-      this.scheduleMatchDisconnect(matchId, context.user.id);
-      await this.scheduleMatchEviction(matchId, context.user.id);
+    if (this.disposed) {
+      return;
     }
 
-    this.broadcastMatchPresence(matchId);
+    if (!this.hasActiveMatchSubscription(activeMatchId, context.user.id)) {
+      this.scheduleMatchDisconnect(activeMatchId, context.user.id);
+      await this.scheduleMatchEviction(activeMatchId, context.user.id);
+    }
+
+    if (!this.disposed) {
+      this.broadcastMatchPresence(activeMatchId);
+    }
+  }
+
+  async unsubscribeMatch(context: SocketContext, matchId?: string): Promise<void> {
+    if (this.disposed) {
+      context.matchId = null;
+      context.pendingMatchId = null;
+      return;
+    }
+
+    if (matchId !== undefined) {
+      const matchesActive = context.matchId === matchId;
+      const matchesPending = context.pendingMatchId === matchId;
+      if (!matchesActive && !matchesPending) {
+        return;
+      }
+    }
+
+    context.matchSubscriptionToken += 1;
+    if (matchId === undefined || context.pendingMatchId === matchId) {
+      context.pendingMatchId = null;
+    }
+    if (!context.matchId || (matchId !== undefined && context.matchId !== matchId)) {
+      return;
+    }
+
+    await this.detachActiveMatch(context);
   }
 
   private async getMatchState(matchId: string): Promise<GameState> {
@@ -418,6 +524,9 @@ export class RealtimeHub {
   }
 
   private scheduleMatchDisconnect(matchId: string, userId: string): void {
+    if (this.disposed) {
+      return;
+    }
     const key = this.getMatchDisconnectKey(matchId, userId);
     if (this.pendingMatchDisconnects.has(key)) {
       return;
@@ -433,13 +542,16 @@ export class RealtimeHub {
   }
 
   private async scheduleRoomEviction(roomId: string, userId: string): Promise<void> {
+    if (this.disposed) {
+      return;
+    }
     const key = this.getRoomEvictionKey(roomId, userId);
     if (this.pendingRoomEvictions.has(key) || this.hasActiveRoomSubscription(roomId, userId)) {
       return;
     }
 
     const room = await this.db.getRoom(roomId);
-    if (!room || room.status !== "open" || !room.seats.some((seat) => seat.userId === userId)) {
+    if (this.disposed || !room || room.status !== "open" || !room.seats.some((seat) => seat.userId === userId)) {
       return;
     }
 
@@ -453,6 +565,9 @@ export class RealtimeHub {
   }
 
   private startMatchEvictionTimer(matchId: string, userId: string): boolean {
+    if (this.disposed) {
+      return false;
+    }
     const key = this.getMatchEvictionKey(matchId, userId);
     if (this.pendingMatchEvictions.has(key) || this.hasActiveMatchSubscription(matchId, userId)) {
       return false;
@@ -469,17 +584,27 @@ export class RealtimeHub {
   }
 
   private async scheduleMatchEviction(matchId: string, userId: string): Promise<void> {
+    if (this.disposed) {
+      return;
+    }
     const started = this.startMatchEvictionTimer(matchId, userId);
     if (!started) {
       return;
     }
 
     await this.withMatchLock(matchId, async () => {
+      if (this.disposed) {
+        return;
+      }
       let state: GameState | null = null;
       try {
         state = await this.getMatchState(matchId);
       } catch {
         this.clearPendingMatchEviction(matchId, userId);
+        return;
+      }
+
+      if (this.disposed) {
         return;
       }
 
@@ -494,6 +619,9 @@ export class RealtimeHub {
         Date.now() + RealtimeHub.PLAYER_EVICTION_GRACE_MS
       );
       await this.db.saveMatchState(nextState);
+      if (this.disposed) {
+        return;
+      }
       this.activeMatches.set(matchId, nextState);
       this.broadcastMatchState(nextState);
     });
@@ -535,9 +663,12 @@ export class RealtimeHub {
   private async finalizeMatchDisconnect(matchId: string, userId: string): Promise<void> {
     const key = this.getMatchDisconnectKey(matchId, userId);
     this.pendingMatchDisconnects.delete(key);
+    if (this.disposed) {
+      return;
+    }
 
     await this.withMatchLock(matchId, async () => {
-      if (this.hasActiveMatchSubscription(matchId, userId)) {
+      if (this.disposed || this.hasActiveMatchSubscription(matchId, userId)) {
         return;
       }
 
@@ -548,12 +679,15 @@ export class RealtimeHub {
         return;
       }
 
-      if (!state.players.some((player) => player.id === userId)) {
+      if (this.disposed || !state.players.some((player) => player.id === userId)) {
         return;
       }
 
       const disconnectedState = updatePlayerConnection(state, userId, false);
       await this.db.saveMatchState(disconnectedState);
+      if (this.disposed) {
+        return;
+      }
       this.activeMatches.set(matchId, disconnectedState);
       this.broadcastMatchState(disconnectedState);
     });
@@ -562,6 +696,9 @@ export class RealtimeHub {
   private async finalizeRoomEviction(roomId: string, userId: string): Promise<void> {
     const key = this.getRoomEvictionKey(roomId, userId);
     this.pendingRoomEvictions.delete(key);
+    if (this.disposed) {
+      return;
+    }
 
     if (this.hasActiveRoomSubscription(roomId, userId)) {
       return;
@@ -577,9 +714,12 @@ export class RealtimeHub {
   private async finalizeMatchEviction(matchId: string, userId: string): Promise<void> {
     const key = this.getMatchEvictionKey(matchId, userId);
     this.pendingMatchEvictions.delete(key);
+    if (this.disposed) {
+      return;
+    }
 
     await this.withMatchLock(matchId, async () => {
-      if (this.hasActiveMatchSubscription(matchId, userId)) {
+      if (this.disposed || this.hasActiveMatchSubscription(matchId, userId)) {
         return;
       }
 
@@ -590,7 +730,7 @@ export class RealtimeHub {
         return;
       }
 
-      if (!state.players.some((player) => player.id === userId)) {
+      if (this.disposed || !state.players.some((player) => player.id === userId)) {
         return;
       }
 

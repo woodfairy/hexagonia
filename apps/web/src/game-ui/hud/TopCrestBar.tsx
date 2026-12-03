@@ -18,6 +18,7 @@ import {
   SoundOnIcon
 } from "../../art/PieceIcons";
 import { playSfx } from "../../audio/soundEngine";
+import { MusicPlayerPill } from "../components/MusicPlayerPill";
 import { useI18n } from "../../i18n";
 import { PLAYER_PALETTES } from "../../scene/artSpec";
 import { hudStore, requestCamera, setOpenPanel } from "../../state/hudStore";
@@ -168,6 +169,8 @@ export function TopCrestBar({ snapshot, onLeaveMatch }: TopCrestBarProps): React
 
       {/* Floating Top-Right Quick Controls Strip */}
       <div className="hex-top-right hex-surface-wood">
+        <MusicPlayerPill compact />
+
         <button
           type="button"
           className={`hex-icon-btn${muted ? " is-active" : ""}`}

@@ -16,6 +16,7 @@ import {
 } from "../../art/PieceIcons";
 import { ScenarioIllustration } from "../../art/ScenarioArt";
 import { playSfx } from "../../audio/soundEngine";
+import { MusicPlayerPill } from "../components/MusicPlayerPill";
 import { useI18n } from "../../i18n";
 import { setOpenPanel, setShowcaseMode } from "../../state/hudStore";
 import {
@@ -143,6 +144,8 @@ export function HarborLobby({ onEnterMatch }: HarborLobbyProps): JSX.Element {
         </div>
 
         <nav className="hex-top-bar-group" aria-label={t("nav.lobby")}>
+          <MusicPlayerPill />
+
           <button
             type="button"
             className="hex-icon-btn"

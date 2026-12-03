@@ -15,6 +15,7 @@ import {
   WarningIcon
 } from "../../art/PieceIcons";
 import { playSfx } from "../../audio/soundEngine";
+import { MusicPlayerPill } from "../components/MusicPlayerPill";
 import { useI18n } from "../../i18n";
 import { getRecaptchaRegisterToken } from "../../recaptcha";
 import { getRuntimeRecaptchaSiteKey } from "../../runtimeConfig";
@@ -118,6 +119,8 @@ export function TitleScreen(): JSX.Element {
   return (
     <div className="hex-screen-layer hex-title-screen">
       <div className="hex-title-utility">
+        <MusicPlayerPill />
+
         <button
           type="button"
           className="hex-btn-wood hex-interactive"

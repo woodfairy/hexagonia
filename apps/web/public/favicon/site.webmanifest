@@ -1,13 +1,13 @@
 {
   "name": "Hexagonia",
   "short_name": "Hexagonia",
-  "description": "Hexagonia ist ein browserbasiertes Strategiespiel für private Live-Partien mit Raumcodes und Echtzeit-Board.",
+  "description": "Hexagonia — Taktisches 3D-Insel- & Seefahrer-Strategiespiel für private Live-Partien mit Raumcodes, Echtzeit-Archipel, Handel und allen 9 Seefahrer-Szenarien.",
   "lang": "de-DE",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#b694ff",
-  "theme_color": "#b694ff",
+  "background_color": "#12354e",
+  "theme_color": "#12354e",
   "icons": [
     {
       "src": "/favicon/android-chrome-192x192.png",

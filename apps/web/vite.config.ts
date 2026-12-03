@@ -104,11 +104,23 @@ export default defineConfig(({ mode }) => {
       rollupOptions: {
         output: {
           manualChunks(id) {
+            if (id.includes("node_modules/three/examples/")) {
+              return "three-controls";
+            }
+            if (id.includes("node_modules/three/build/three.core")) {
+              return "three-core";
+            }
             if (id.includes("node_modules/three/")) {
               return "three-vendor";
             }
             if (id.includes("node_modules/react")) {
               return "react-vendor";
+            }
+            if (id.includes("/src/i18n/locales/")) {
+              return "locales";
+            }
+            if (id.includes("/src/scene/") && !id.includes("ShowcaseBoard")) {
+              return "scene-3d";
             }
             return undefined;
           }

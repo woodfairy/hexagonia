@@ -6,6 +6,7 @@ import {
   MusicIcon,
   PauseIcon,
   PlayIcon,
+  RefreshIcon,
   SettingsIcon,
   SkipNextIcon,
   SkipPrevIcon,
@@ -20,7 +21,8 @@ import {
   selectTrack,
   startMusic,
   subscribeMusicState,
-  toggleMusic
+  toggleMusic,
+  toggleMusicPlaybackMode
 } from "../../audio/soundEngine";
 import { SOUNDTRACK_TRACKS } from "../../audio/tracks";
 import { useI18n } from "../../i18n";
@@ -74,7 +76,7 @@ export function SettingsModal({ onClose }: SettingsModalProps): JSX.Element {
   const handleSelectTrack = (trackId: string): void => {
     playSfx("ui_click");
     selectTrack(trackId);
-    if (!music.playing) {
+    if (!music.desired) {
       startMusic();
     }
   };
@@ -228,11 +230,11 @@ export function SettingsModal({ onClose }: SettingsModalProps): JSX.Element {
                       playSfx("ui_click");
                       toggleMusic();
                     }}
-                    aria-label={music.playing ? t("settings.pauseMusic") : t("settings.playMusic")}
-                    title={music.playing ? t("settings.pauseMusic") : t("settings.playMusic")}
+                    aria-label={music.playing || music.desired ? t("settings.pauseMusic") : t("settings.playMusic")}
+                    title={music.playing || music.desired ? t("settings.pauseMusic") : t("settings.playMusic")}
                   >
-                    {music.playing ? <PauseIcon size={16} /> : <PlayIcon size={16} />}
-                    <span>{music.playing ? t("settings.pauseMusic") : t("settings.playMusic")}</span>
+                    {music.playing || music.desired ? <PauseIcon size={16} /> : <PlayIcon size={16} />}
+                    <span>{music.playing || music.desired ? t("settings.pauseMusic") : t("settings.playMusic")}</span>
                   </button>
 
                   <button
@@ -247,6 +249,27 @@ export function SettingsModal({ onClose }: SettingsModalProps): JSX.Element {
                     title={t("settings.nextTrack")}
                   >
                     <SkipNextIcon size={16} />
+                  </button>
+
+                  <button
+                    type="button"
+                    className="hex-btn-parchment"
+                    style={{ minHeight: 34, padding: "6px 10px", fontSize: 12 }}
+                    onClick={() => {
+                      playSfx("ui_click");
+                      toggleMusicPlaybackMode();
+                    }}
+                    aria-label={
+                      music.playbackMode === "cycle" ? t("settings.modeCycle") : t("settings.modeSingle")
+                    }
+                    title={
+                      music.playbackMode === "cycle" ? t("settings.modeCycle") : t("settings.modeSingle")
+                    }
+                  >
+                    <RefreshIcon size={14} />
+                    <span>
+                      {music.playbackMode === "cycle" ? t("settings.modeCycle") : t("settings.modeSingle")}
+                    </span>
                   </button>
                 </div>
               </div>

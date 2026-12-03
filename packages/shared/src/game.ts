@@ -607,6 +607,10 @@ export type ClientMessage =
       matchId: string;
     }
   | {
+      type: "match.unsubscribe";
+      matchId?: string;
+    }
+  | {
       type: "client.ping";
       at: number;
     }

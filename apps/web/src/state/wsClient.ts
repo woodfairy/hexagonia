@@ -74,11 +74,13 @@ class RealtimeClient {
   }
 
   subscribeMatch(matchId: string | null): void {
+    const previousMatchId = this.activeMatchId;
     this.activeMatchId = matchId;
     for (let i = this.pendingQueue.length - 1; i >= 0; i -= 1) {
       const queued = this.pendingQueue[i];
       if (
         queued?.type === "match.reconnect" ||
+        queued?.type === "match.unsubscribe" ||
         (queued?.type === "match.action" && queued.matchId !== matchId)
       ) {
         this.pendingQueue.splice(i, 1);
@@ -86,6 +88,12 @@ class RealtimeClient {
     }
     if (matchId) {
       this.send({ type: "match.reconnect", matchId });
+    } else if (previousMatchId && this.socket && this.socket.readyState === WebSocket.OPEN) {
+      const message: ClientMessage = {
+        type: "match.unsubscribe",
+        matchId: previousMatchId
+      };
+      this.socket.send(JSON.stringify(message));
     }
   }
 
@@ -148,6 +156,7 @@ class RealtimeClient {
         if (
           queued.type === "room.subscribe" ||
           queued.type === "match.reconnect" ||
+          queued.type === "match.unsubscribe" ||
           (queued.type === "match.action" && queued.matchId !== this.activeMatchId)
         ) {
           continue;

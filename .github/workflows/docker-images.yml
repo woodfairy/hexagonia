@@ -135,6 +135,84 @@ jobs:
             core.setOutput("docs_only", String(docsOnly));
             core.setOutput("targets", targets);
 
+  verify:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: hexagonia_test
+          POSTGRES_USER: hexagonia
+          POSTGRES_PASSWORD: hexagonia_ci_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -h 127.0.0.1 -U hexagonia -d hexagonia_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+          run_install: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Resolve pnpm store
+        id: pnpm-store
+        shell: bash
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-${{ runner.os }}-
+
+      - name: Install dependencies
+        shell: bash
+        run: pnpm install --frozen-lockfile
+
+      - name: Build shared and rules libraries
+        shell: bash
+        run: pnpm run build:libs
+
+      - name: Typecheck workspace
+        shell: bash
+        run: pnpm -r run typecheck
+
+      - name: Run rules tests
+        shell: bash
+        run: pnpm --filter @hexagonia/rules exec vitest run
+
+      - name: Run server unit tests
+        shell: bash
+        run: pnpm --filter @hexagonia/server run test:unit
+
+      - name: Run server PostgreSQL 16 integration tests
+        shell: bash
+        env:
+          DATABASE_URL: postgres://hexagonia:hexagonia_ci_password@127.0.0.1:5432/hexagonia_test
+        run: pnpm --filter @hexagonia/server run test:integration
+
+      - name: Run web unit tests
+        shell: bash
+        run: pnpm --filter @hexagonia/web run test:unit
+
   prepare-contexts:
     needs: changes
     if: needs.changes.outputs.docs_only != 'true'
@@ -289,6 +367,7 @@ jobs:
   package-web-amd64:
     needs:
       - changes
+      - verify
       - prepare-contexts
     if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.web == 'true'
     runs-on: ubuntu-24.04
@@ -352,6 +431,7 @@ jobs:
   package-server-amd64:
     needs:
       - changes
+      - verify
       - prepare-contexts
     if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.server == 'true'
     runs-on: ubuntu-24.04
@@ -415,6 +495,7 @@ jobs:
   package-web-arm64:
     needs:
       - changes
+      - verify
       - prepare-contexts
     if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.web == 'true'
     runs-on: ${{ vars.CI_ARM64_RUNNER != '' && vars.CI_ARM64_RUNNER || 'ubuntu-24.04' }}
@@ -484,6 +565,7 @@ jobs:
   package-server-arm64:
     needs:
       - changes
+      - verify
       - prepare-contexts
     if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.server == 'true'
     runs-on: ${{ vars.CI_ARM64_RUNNER != '' && vars.CI_ARM64_RUNNER || 'ubuntu-24.04' }}
@@ -553,11 +635,13 @@ jobs:
   merge:
     needs:
       - changes
+      - verify
+      - prepare-contexts
       - package-web-amd64
       - package-server-amd64
       - package-web-arm64
       - package-server-arm64
-    if: always() && needs.changes.outputs.docs_only != 'true' && github.event_name != 'pull_request' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    if: always() && needs.changes.outputs.docs_only != 'true' && github.event_name != 'pull_request' && needs.verify.result == 'success' && needs.prepare-contexts.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     runs-on: ubuntu-24.04
     permissions:
       contents: read

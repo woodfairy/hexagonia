@@ -412,16 +412,17 @@ export function ScenarioIllustration({
   scenarioId,
   className,
   width = "100%",
-  height = "auto",
+  height,
   title
 }: ScenarioIllustrationProps): ReactElement {
   const uid = sanitizeId(useId());
+  const svgHeight = height !== undefined && height !== "auto" ? height : undefined;
 
   return (
     <svg
       viewBox="0 0 320 180"
       width={width}
-      height={height}
+      {...(svgHeight !== undefined ? { height: svgHeight } : { style: { height: "auto" } })}
       role="img"
       aria-label={title ?? scenarioId}
       {...(className ? { className } : {})}

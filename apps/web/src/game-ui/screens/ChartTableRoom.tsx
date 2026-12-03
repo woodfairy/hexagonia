@@ -34,6 +34,7 @@ import {
 } from "../../art/PieceIcons";
 import { ScenarioIllustration } from "../../art/ScenarioArt";
 import { playSfx } from "../../audio/soundEngine";
+import { MusicPlayerPill } from "../components/MusicPlayerPill";
 import { useI18n } from "../../i18n";
 import { setOpenPanel, setPreviewScenario } from "../../state/hudStore";
 import {
@@ -408,6 +409,8 @@ export function ChartTableRoom({ onEnterMatch }: ChartTableRoomProps): JSX.Eleme
         </div>
 
         <div className="hex-top-bar-group">
+          <MusicPlayerPill />
+
           <button
             type="button"
             className="hex-icon-btn"

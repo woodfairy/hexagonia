@@ -720,6 +720,11 @@
     "pauseMusic": "Pause Music",
     "nextTrack": "Next Track",
     "prevTrack": "Previous Track",
+    "musicPlayer": "Music Player",
+    "modeCycle": "Playlist (All Songs)",
+    "modeSingle": "Repeat Single Track",
+    "awaitingTap": "Tap to start",
+    "paused": "Paused",
     "graphicsSection": "Graphics & Craft",
     "qualityTier": "Visual Quality",
     "quality": {

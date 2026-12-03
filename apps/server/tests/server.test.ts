@@ -154,6 +154,8 @@ describe("wsSchemas", () => {
     const validMessages = [
       { type: "room.subscribe", roomId: "room-1" },
       { type: "match.reconnect", matchId: "match-1" },
+      { type: "match.unsubscribe" },
+      { type: "match.unsubscribe", matchId: "match-1" },
       { type: "client.ping", at: 1700000000000 },
       {
         type: "match.action",
@@ -315,6 +317,9 @@ describe("wsSchemas", () => {
       { type: "unknown.type", matchId: "match-1" },
       { type: "room.subscribe", roomId: "" },
       { type: "match.reconnect", matchId: "x".repeat(129) },
+      { type: "match.unsubscribe", matchId: "" },
+      { type: "match.unsubscribe", matchId: "x".repeat(129) },
+      { type: "match.unsubscribe", extra: true },
       { type: "client.ping", at: Number.NaN },
       { type: "client.ping", at: Number.POSITIVE_INFINITY },
       { type: "client.ping", at: 100, extra: true },
@@ -817,6 +822,174 @@ describe("RealtimeHub", () => {
       () => hub.applyMatchAction("p1", state.matchId, { type: "end_turn" }),
       (error: unknown) => (error as { errorCode?: string })?.errorCode === "match.not_found"
     );
+  });
+
+  it("stops broadcasting snapshots/events after match.unsubscribe and ignores stale matchIds", async () => {
+    const db = new InMemoryRealtimeDatabase();
+    const hub = new RealtimeHub(db, silentLogger);
+    const users = createTestUsers();
+    const state = createBaseMatch("match-unsub-1");
+    state.phase = "turn_roll";
+    state.setupState = null;
+    state.currentPlayerIndex = 0;
+    state.turn = 1;
+    state.randomState = findRandomStateForTotal(8);
+    db.matches.set(state.matchId, structuredClone(state));
+
+    const socket1 = new MockSocket();
+    const socket2 = new MockSocket();
+    const ctx1 = hub.registerConnection(socket1, users[0]!);
+    const ctx2 = hub.registerConnection(socket2, users[1]!);
+
+    try {
+      await hub.subscribeMatch(ctx1, state.matchId);
+      await hub.subscribeMatch(ctx2, state.matchId);
+      socket1.clear();
+      socket2.clear();
+
+      // Stale unsubscribe for a different matchId must NOT affect the active subscription
+      await hub.unsubscribeMatch(ctx2, "match-stale-other");
+      assert.equal(ctx2.matchId, state.matchId);
+
+      // Unsubscribe socket2 from the active match
+      await hub.unsubscribeMatch(ctx2, state.matchId);
+      assert.equal(ctx2.matchId, null);
+
+      // socket1 receives updated presence (only p1 online); socket2 receives nothing further
+      assert.equal(
+        socket1.sentMessages.some(
+          (m) => m.type === "presence.state" && m.matchId === state.matchId && m.onlineUserIds.length === 1 && m.onlineUserIds[0] === "p1"
+        ),
+        true
+      );
+      socket1.clear();
+      socket2.clear();
+
+      await hub.applyMatchAction("p1", state.matchId, { type: "roll_dice" });
+
+      assert.equal(socket1.sentMessages.some((m) => m.type === "match.snapshot"), true);
+      assert.equal(socket2.sentMessages.length, 0);
+    } finally {
+      hub.dispose();
+    }
+  });
+
+  it("cancels an in-flight subscribeMatch when match.unsubscribe races with it", async () => {
+    const db = new InMemoryRealtimeDatabase();
+    db.saveDelayMs = 30;
+    const hub = new RealtimeHub(db, silentLogger);
+    const users = createTestUsers();
+    const state = createBaseMatch("match-unsub-race");
+    state.phase = "turn_roll";
+    state.setupState = null;
+    state.currentPlayerIndex = 0;
+    state.turn = 1;
+    state.randomState = findRandomStateForTotal(8);
+    db.matches.set(state.matchId, structuredClone(state));
+
+    const socket1 = new MockSocket();
+    const ctx1 = hub.registerConnection(socket1, users[0]!);
+
+    try {
+      const subPromise = hub.subscribeMatch(ctx1, state.matchId);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      await hub.unsubscribeMatch(ctx1, state.matchId);
+      await subPromise;
+
+      assert.equal(ctx1.matchId, null);
+      assert.equal(ctx1.pendingMatchId, null);
+      socket1.clear();
+
+      await hub.applyMatchAction("p1", state.matchId, { type: "roll_dice" });
+      assert.equal(socket1.sentMessages.length, 0);
+    } finally {
+      hub.dispose();
+    }
+  });
+
+  it("handles concurrent subscribeMatch(A) -> unsubscribeMatch(A) and subscribeMatch(A) -> subscribeMatch(B) without dropping unsubscribe or leaking subscribers", async () => {
+    const db = new InMemoryRealtimeDatabase();
+    db.saveDelayMs = 25;
+    const hub = new RealtimeHub(db, silentLogger);
+    const users = createTestUsers();
+
+    const matchOld = createBaseMatch("match-switch-old");
+    const matchA = createBaseMatch("match-switch-a");
+    const matchB = createBaseMatch("match-switch-b");
+    for (const m of [matchOld, matchA, matchB]) {
+      m.phase = "turn_roll";
+      m.setupState = null;
+      m.currentPlayerIndex = 0;
+      m.turn = 1;
+      m.randomState = findRandomStateForTotal(8);
+      db.matches.set(m.matchId, structuredClone(m));
+    }
+
+    const socket = new MockSocket();
+    const ctx = hub.registerConnection(socket, users[0]!);
+
+    try {
+      await hub.subscribeMatch(ctx, matchOld.matchId);
+      assert.equal(ctx.matchId, matchOld.matchId);
+
+      // Race 1: switch from matchOld -> matchA while immediately unsubscribing matchA
+      const subA = hub.subscribeMatch(ctx, matchA.matchId);
+      await hub.unsubscribeMatch(ctx, matchA.matchId);
+      await subA;
+      assert.equal(ctx.matchId, null);
+      assert.equal(ctx.pendingMatchId, null);
+
+      // Race 2: subscribe to matchOld, then fire subscribeMatch(matchA) and subscribeMatch(matchB) concurrently
+      await hub.subscribeMatch(ctx, matchOld.matchId);
+      const raceA = hub.subscribeMatch(ctx, matchA.matchId);
+      const raceB = hub.subscribeMatch(ctx, matchB.matchId);
+      await Promise.all([raceA, raceB]);
+
+      assert.equal(ctx.matchId, matchB.matchId);
+      assert.equal(ctx.pendingMatchId, null);
+      socket.clear();
+
+      // Only matchB should broadcast to socket; matchA must NOT have a leaked subscriber
+      await hub.applyMatchAction("p1", matchA.matchId, { type: "roll_dice" });
+      assert.equal(socket.sentMessages.length, 0);
+      await hub.applyMatchAction("p1", matchB.matchId, { type: "roll_dice" });
+      assert.equal(socket.sentMessages.some((m) => m.type === "match.snapshot"), true);
+    } finally {
+      hub.dispose();
+    }
+  });
+
+  it("stops post-dispose unregisterConnection and in-flight subscribeMatch from scheduling timers or querying DB", async () => {
+    const db = new InMemoryRealtimeDatabase();
+    db.saveDelayMs = 25;
+    const hub = new RealtimeHub(db, silentLogger);
+    const users = createTestUsers();
+    const state = createBaseMatch("match-dispose-guard");
+    db.matches.set(state.matchId, structuredClone(state));
+
+    const socket1 = new MockSocket();
+    const socket2 = new MockSocket();
+    const ctx1 = hub.registerConnection(socket1, users[0]!);
+    const ctx2 = hub.registerConnection(socket2, users[1]!);
+
+    await hub.subscribeMatch(ctx1, state.matchId);
+    const inFlightSub = hub.subscribeMatch(ctx2, state.matchId);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    let postDisposeQueries = 0;
+    const origSave = db.saveMatchState.bind(db);
+    db.saveMatchState = async (s) => {
+      postDisposeQueries += 1;
+      return origSave(s);
+    };
+
+    hub.dispose();
+    await hub.unregisterConnection(ctx1);
+    await inFlightSub;
+
+    assert.equal(postDisposeQueries, 0);
+    assert.equal(ctx1.matchId, null);
+    assert.equal(ctx2.matchId, null);
   });
 });
 
