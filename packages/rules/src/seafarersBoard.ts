@@ -99,22 +99,40 @@ type OfficialVillageSiteSpec = {
   initialClothSupply?: number;
 };
 
-type OfficialSiteSpec =
-  | OfficialVillageSiteSpec
+type OfficialLandingSiteSpec = {
+  type: "landing";
+  ref: TileVertexRefSpec;
+  color?: PlayerColor;
+};
+
+type OfficialFortressSiteSpec = {
+  type: "fortress";
+  ref: TileVertexRefSpec;
+  color?: PlayerColor;
+  pirateLairCount?: number;
+};
+
+type OfficialWonderSiteSpec =
   | {
-      type: "landing";
+      type: "wonder";
+      wonderId: WonderId;
       ref: TileVertexRefSpec;
-    }
-  | {
-      type: "fortress";
-      ref: TileVertexRefSpec;
-      pirateLairCount?: number;
+      markerRefs?: readonly TileVertexRefSpec[];
+      offBoard?: false;
     }
   | {
       type: "wonder";
-      ref: TileVertexRefSpec;
       wonderId: WonderId;
+      offBoard: true;
+      ref?: undefined;
+      markerRefs?: readonly TileVertexRefSpec[];
     };
+
+type OfficialSiteSpec =
+  | OfficialVillageSiteSpec
+  | OfficialLandingSiteSpec
+  | OfficialFortressSiteSpec
+  | OfficialWonderSiteSpec;
 
 type OfficialMarkerSpec =
   | {
@@ -134,7 +152,14 @@ type OfficialMarkerSpec =
       type: "wonder_block";
       ref: TileVertexRefSpec;
       marker: "x" | "!";
+      wonderId?: WonderId;
     };
+
+interface OfficialInitialPlacementSpec {
+  color: PlayerColor;
+  settlementRef: TileVertexRefSpec;
+  shipRef: TileEdgeRefSpec;
+}
 
 interface OfficialFixedScenarioSpec {
   layoutCoords?: readonly string[];
@@ -145,21 +170,26 @@ interface OfficialFixedScenarioSpec {
   sites?: readonly OfficialSiteSpec[];
   markers?: readonly OfficialMarkerSpec[];
   pirateFleetPath?: readonly string[];
+  pirateSafeHexCoord?: string;
+  initialPlacements?: readonly OfficialInitialPlacementSpec[];
+  variablePoolGroups?: readonly (readonly string[])[];
+  forbiddenRedNumberCoords?: readonly string[];
+  forbiddenNumbersByCoord?: Partial<Record<string, readonly number[]>>;
 }
 
 interface FogOriginalSetup {
   layoutCoords: readonly string[];
   fixedSeaCoords: readonly string[];
   hiddenCoords: readonly string[];
-  visibleTiles?: Readonly<Record<string, OfficialTileContentSpec>>;
-  visibleLandCoords?: readonly string[];
-  faceupTerrainPool?: readonly TileTerrain[];
-  faceupTokenPool?: readonly number[];
+  visibleTiles: Readonly<Record<string, OfficialTileContentSpec>>;
+  visibleLandCoords: readonly string[];
+  faceupTerrainPool: readonly TileTerrain[];
+  faceupTokenPool: readonly number[];
   hiddenTerrainPool: readonly TileTerrain[];
   hiddenTokenPool: readonly number[];
   ports: readonly (PortPlacementRef & { type?: PortType; side: TileSideIndex })[];
   preserveExplicitPortTypes: boolean;
-  pirateCoord: string;
+  pirateCoord: string | null;
 }
 
 type FogRowCellSpec = "sea" | "hidden" | OfficialTileContentSpec;
@@ -205,9 +235,11 @@ interface SeafarersOfficialScenarioData {
 }
 
 const seafarersOfficialScenarioData =
-  seafarersOfficialScenarioDataJson as SeafarersOfficialScenarioData;
+  seafarersOfficialScenarioDataJson as unknown as SeafarersOfficialScenarioData;
 const generatedOfficialFixedScenarioSpecs =
-  seafarersOfficialFixedScenarioSpecsJson as Partial<Record<OfficialFixedScenarioSpecKey, OfficialFixedScenarioSpec>>;
+  seafarersOfficialFixedScenarioSpecsJson as unknown as Partial<
+    Record<OfficialFixedScenarioSpecKey, OfficialFixedScenarioSpec>
+  >;
 
 const STANDARD_RESOURCE_POOL = [
   "brick",
@@ -436,270 +468,256 @@ const OFFICIAL_FIXED_SCENARIO_SPECS: Partial<Record<OfficialFixedScenarioSpecKey
   ...generatedOfficialFixedScenarioSpecs
 };
 
-const FOG_ISLANDS_STANDARD_3_VISIBLE_TILES = {
-  "3:-5": { terrain: "lumber", token: 6 },
-  "2:-4": { terrain: "brick", token: 11 },
-  "1:-3": { terrain: "ore", token: 8 },
-  "2:-3": { terrain: "wool", token: 5 },
-  "0:-2": { terrain: "wool", token: 12 },
-  "1:-2": { terrain: "lumber", token: 9 },
-  "0:-1": { terrain: "grain", token: 10 },
-  "1:2": { terrain: "brick", token: 6 },
-  "0:3": { terrain: "lumber", token: 5 },
-  "-1:4": { terrain: "wool", token: 8 },
-  "0:4": { terrain: "lumber", token: 11 },
-  "-2:5": { terrain: "ore", token: 4 },
-  "-1:5": { terrain: "grain", token: 3 },
-  "-2:6": { terrain: "wool", token: 9 }
-} as const satisfies Readonly<Record<string, OfficialTileContentSpec>>;
+const FOG_ISLANDS_STANDARD_3_ROWS = [
+  {
+    r: -3,
+    qStart: 0,
+    cells: [
+      "hidden",
+      "hidden",
+      "sea",
+      { terrain: "brick", token: 6 },
+      { terrain: "lumber", token: 11 }
+    ]
+  },
+  {
+    r: -2,
+    qStart: -1,
+    cells: [
+      "hidden",
+      "hidden",
+      "hidden",
+      "sea",
+      { terrain: "lumber", token: 5 },
+      { terrain: "grain", token: 3 }
+    ]
+  },
+  {
+    r: -1,
+    qStart: -2,
+    cells: [
+      "sea",
+      "sea",
+      "sea",
+      "hidden",
+      "sea",
+      { terrain: "wool", token: 8 },
+      { terrain: "wool", token: 9 }
+    ]
+  },
+  {
+    r: 0,
+    qStart: -2,
+    cells: [
+      { terrain: "lumber", token: 6 },
+      { terrain: "wool", token: 5 },
+      "sea",
+      "hidden",
+      "sea",
+      { terrain: "ore", token: 4 }
+    ]
+  },
+  {
+    r: 1,
+    qStart: -3,
+    cells: [
+      "sea",
+      { terrain: "brick", token: 11 },
+      { terrain: "lumber", token: 9 },
+      "sea",
+      "hidden",
+      "sea",
+      "sea"
+    ]
+  },
+  {
+    r: 2,
+    qStart: -3,
+    cells: [
+      "sea",
+      { terrain: "ore", token: 8 },
+      { terrain: "grain", token: 10 },
+      "sea",
+      "hidden",
+      "hidden"
+    ]
+  },
+  {
+    r: 3,
+    qStart: -3,
+    cells: [
+      "sea",
+      { terrain: "wool", token: 12, robber: true },
+      "sea",
+      "hidden",
+      "hidden"
+    ]
+  }
+] as const satisfies readonly FogRowSpec[];
 
-const FOG_ISLANDS_STANDARD_3_SETUP: FogOriginalSetup = {
-  layoutCoords: buildFogLayoutCoords(
-    [
-      "4:-7",
-      "3:-6",
-      "4:-6",
-      "2:-5",
-      "1:-4",
-      "3:-4",
-      "2:-2",
-      "1:-1",
-      "-1:0",
-      "0:0",
-      "2:0",
-      "-1:1",
-      "1:1",
-      "0:2",
-      "-1:3",
-      "-2:4",
-      "-3:6",
-      "-3:7"
+const FOG_ISLANDS_STANDARD_3_SETUP: FogOriginalSetup = buildFogOriginalSetupFromRows(
+  FOG_ISLANDS_STANDARD_3_ROWS,
+  {
+    hiddenTerrainPool: createFogTerrainPool({
+      sea: 2,
+      gold: 2,
+      brick: 2,
+      lumber: 1,
+      wool: 1,
+      grain: 2,
+      ore: 2
+    }),
+    hiddenTokenPool: createFogTokenPool({
+      3: 2,
+      4: 1,
+      5: 1,
+      6: 1,
+      8: 1,
+      9: 1,
+      10: 1,
+      11: 1,
+      12: 1
+    }),
+    ports: [
+      { tileCoord: "3:-3", side: 4, type: "generic" },
+      { tileCoord: "4:-3", side: 0, type: "wool" },
+      { tileCoord: "4:-1", side: 5, type: "grain" },
+      { tileCoord: "3:0", side: 0, type: "generic" },
+      { tileCoord: "-2:0", side: 2, type: "ore" },
+      { tileCoord: "-2:1", side: 2, type: "lumber" },
+      { tileCoord: "-2:3", side: 3, type: "generic" },
+      { tileCoord: "-1:2", side: 1, type: "brick" }
     ],
-    [
-      "4:-5",
-      "4:-4",
-      "3:-3",
-      "3:-2",
-      "2:-1",
-      "1:0",
-      "0:1",
-      "-2:2",
-      "-1:2",
-      "-2:3",
-      "-3:4",
-      "-3:5"
-    ],
-    Object.keys(FOG_ISLANDS_STANDARD_3_VISIBLE_TILES)
-  ),
-  fixedSeaCoords: [
-    "4:-7",
-    "3:-6",
-    "4:-6",
-    "2:-5",
-    "1:-4",
-    "3:-4",
-    "2:-2",
-    "1:-1",
-    "-1:0",
-    "0:0",
-    "2:0",
-    "-1:1",
-    "1:1",
-    "0:2",
-    "-1:3",
-    "-2:4",
-    "-3:6",
-    "-3:7"
-  ],
-  hiddenCoords: [
-    "4:-5",
-    "4:-4",
-    "3:-3",
-    "3:-2",
-    "2:-1",
-    "1:0",
-    "0:1",
-    "-2:2",
-    "-1:2",
-    "-2:3",
-    "-3:4",
-    "-3:5"
-  ],
-  visibleTiles: FOG_ISLANDS_STANDARD_3_VISIBLE_TILES,
-  hiddenTerrainPool: createFogTerrainPool({
-    sea: 2,
-    gold: 2,
-    brick: 2,
-    lumber: 1,
-    wool: 1,
-    grain: 2,
-    ore: 2
-  }),
-  hiddenTokenPool: createFogTokenPool({
-    3: 2,
-    4: 1,
-    5: 1,
-    6: 1,
-    8: 1,
-    9: 1,
-    10: 1,
-    11: 1,
-    12: 1
-  }),
-  ports: [
-    { tileCoord: "3:-5", side: 5, type: "ore" },
-    { tileCoord: "2:-4", side: 5, type: "lumber" },
-    { tileCoord: "0:-2", side: 0, type: "generic" },
-    { tileCoord: "0:-1", side: 4, type: "brick" },
-    { tileCoord: "1:2", side: 2, type: "wool" },
-    { tileCoord: "0:4", side: 2, type: "generic" },
-    { tileCoord: "-2:5", side: 3, type: "generic" },
-    { tileCoord: "-2:6", side: 2, type: "grain" }
-  ],
-  preserveExplicitPortTypes: true,
-  pirateCoord: "4:-7"
-};
+    preserveExplicitPortTypes: true,
+    pirateCoord: null
+  }
+);
 
-const FOG_ISLANDS_STANDARD_4_VISIBLE_LAND_COORDS = [
-  "3:-6",
-  "2:-5",
-  "3:-5",
-  "1:-4",
-  "2:-4",
-  "1:-3",
-  "0:-2",
-  "2:0",
-  "1:1",
-  "1:2",
-  "0:3",
-  "-1:4",
-  "0:4",
-  "-2:5",
-  "-1:5",
-  "-3:6",
-  "-2:6"
-] as const;
+const FOG_ISLANDS_STANDARD_4_ROWS = [
+  {
+    r: -3,
+    qStart: 0,
+    cells: [
+      "hidden",
+      "sea",
+      { terrain: "brick", token: 4 },
+      { terrain: "grain", token: 10 },
+      { terrain: "ore", token: 3 }
+    ]
+  },
+  {
+    r: -2,
+    qStart: -1,
+    cells: [
+      "hidden",
+      "hidden",
+      "sea",
+      { terrain: "wool", token: 9 },
+      { terrain: "lumber", token: 6 },
+      { terrain: "brick", token: 12, robber: true }
+    ]
+  },
+  {
+    r: -1,
+    qStart: -2,
+    cells: [
+      "sea",
+      "sea",
+      "hidden",
+      "sea",
+      "sea",
+      { terrain: "wool", token: 10 },
+      { terrain: "ore", token: 8 }
+    ]
+  },
+  {
+    r: 0,
+    qStart: -2,
+    cells: [
+      { terrain: "ore", token: 3 },
+      "sea",
+      "hidden",
+      "hidden",
+      "sea",
+      { terrain: "grain", token: 11 }
+    ]
+  },
+  {
+    r: 1,
+    qStart: -3,
+    cells: [
+      { terrain: "grain", token: 6 },
+      { terrain: "lumber", token: 4 },
+      "sea",
+      "hidden",
+      "hidden",
+      "sea",
+      { terrain: "lumber", token: 5 }
+    ]
+  },
+  {
+    r: 2,
+    qStart: -3,
+    cells: [
+      { terrain: "brick", token: 9 },
+      { terrain: "wool", token: 8 },
+      "sea",
+      "hidden",
+      "hidden",
+      "sea"
+    ]
+  },
+  {
+    r: 3,
+    qStart: -3,
+    cells: [
+      { terrain: "wool", token: 2 },
+      { terrain: "lumber", token: 5 },
+      "sea",
+      "hidden",
+      "hidden"
+    ]
+  }
+] as const satisfies readonly FogRowSpec[];
 
-const FOG_ISLANDS_STANDARD_4_SETUP: FogOriginalSetup = {
-  layoutCoords: buildFogLayoutCoords(
-    [
-      "4:-7",
-      "4:-6",
-      "3:-4",
-      "2:-3",
-      "1:-2",
-      "3:-2",
-      "0:-1",
-      "2:-1",
-      "-1:0",
-      "1:0",
-      "0:2",
-      "-1:3",
-      "-2:4",
-      "-3:5",
-      "-3:7"
+const FOG_ISLANDS_STANDARD_4_SETUP: FogOriginalSetup = buildFogOriginalSetupFromRows(
+  FOG_ISLANDS_STANDARD_4_ROWS,
+  {
+    hiddenTerrainPool: createFogTerrainPool({
+      sea: 2,
+      gold: 2,
+      brick: 2,
+      lumber: 1,
+      wool: 1,
+      grain: 2,
+      ore: 2
+    }),
+    hiddenTokenPool: createFogTokenPool({
+      3: 1,
+      4: 1,
+      5: 1,
+      6: 1,
+      8: 1,
+      9: 1,
+      10: 1,
+      11: 2,
+      12: 1
+    }),
+    ports: [
+      { tileCoord: "2:-3", side: 5, type: "wool" },
+      { tileCoord: "4:-3", side: 4, type: "grain" },
+      { tileCoord: "4:-3", side: 0, type: "generic" },
+      { tileCoord: "4:-1", side: 5, type: "brick" },
+      { tileCoord: "3:1", side: 5, type: "generic" },
+      { tileCoord: "-2:0", side: 3, type: "lumber" },
+      { tileCoord: "-3:1", side: 2, type: "ore" },
+      { tileCoord: "-3:3", side: 3, type: "generic" },
+      { tileCoord: "-3:3", side: 1, type: "generic" }
     ],
-    [
-      "4:-5",
-      "4:-4",
-      "3:-3",
-      "2:-2",
-      "1:-1",
-      "0:0",
-      "-1:1",
-      "0:1",
-      "-2:2",
-      "-1:2",
-      "-2:3",
-      "-3:4"
-    ],
-    FOG_ISLANDS_STANDARD_4_VISIBLE_LAND_COORDS
-  ),
-  fixedSeaCoords: [
-    "4:-7",
-    "4:-6",
-    "3:-4",
-    "2:-3",
-    "1:-2",
-    "3:-2",
-    "0:-1",
-    "2:-1",
-    "-1:0",
-    "1:0",
-    "0:2",
-    "-1:3",
-    "-2:4",
-    "-3:5",
-    "-3:7"
-  ],
-  hiddenCoords: [
-    "4:-5",
-    "4:-4",
-    "3:-3",
-    "2:-2",
-    "1:-1",
-    "0:0",
-    "-1:1",
-    "0:1",
-    "-2:2",
-    "-1:2",
-    "-2:3",
-    "-3:4"
-  ],
-  visibleLandCoords: FOG_ISLANDS_STANDARD_4_VISIBLE_LAND_COORDS,
-  faceupTerrainPool: createFogTerrainPool({
-    brick: 3,
-    lumber: 4,
-    wool: 4,
-    grain: 3,
-    ore: 3
-  }),
-  faceupTokenPool: createFogTokenPool({
-    2: 1,
-    3: 2,
-    4: 2,
-    5: 2,
-    6: 2,
-    8: 2,
-    9: 2,
-    10: 2,
-    11: 1,
-    12: 1
-  }),
-  hiddenTerrainPool: createFogTerrainPool({
-    sea: 2,
-    gold: 2,
-    brick: 2,
-    lumber: 1,
-    wool: 1,
-    grain: 2,
-    ore: 2
-  }),
-  hiddenTokenPool: createFogTokenPool({
-    3: 1,
-    4: 1,
-    5: 1,
-    6: 1,
-    8: 1,
-    9: 1,
-    10: 1,
-    11: 2,
-    12: 1
-  }),
-  ports: [
-    { tileCoord: "3:-6", side: 5 },
-    { tileCoord: "3:-5", side: 0 },
-    { tileCoord: "1:-4", side: 0 },
-    { tileCoord: "1:-4", side: 4 },
-    { tileCoord: "2:0", side: 2 },
-    { tileCoord: "0:4", side: 1 },
-    { tileCoord: "0:4", side: 3 },
-    { tileCoord: "-3:6", side: 2 },
-    { tileCoord: "-2:6", side: 2 }
-  ],
-  preserveExplicitPortTypes: false,
-  pirateCoord: "4:-7"
-};
+    preserveExplicitPortTypes: true,
+    pirateCoord: null
+  }
+);
 
 const FOG_ISLANDS_EXTENDED_56_ROWS = [
   {
@@ -724,9 +742,9 @@ const FOG_ISLANDS_EXTENDED_56_ROWS = [
       "hidden",
       "hidden",
       "hidden",
+      "sea",
       { terrain: "brick", token: 5 },
-      { terrain: "ore", token: 12 },
-      "sea"
+      { terrain: "ore", token: 12 }
     ]
   },
   {
@@ -739,9 +757,9 @@ const FOG_ISLANDS_EXTENDED_56_ROWS = [
       "hidden",
       "hidden",
       "hidden",
+      "sea",
       { terrain: "wool", token: 4 },
-      { terrain: "brick", token: 8 },
-      "sea"
+      { terrain: "brick", token: 8 }
     ]
   },
   {
@@ -768,9 +786,9 @@ const FOG_ISLANDS_EXTENDED_56_ROWS = [
       "hidden",
       "hidden",
       "hidden",
+      "sea",
       { terrain: "ore", token: 9 },
-      { terrain: "grain", token: 4 },
-      "sea"
+      { terrain: "grain", token: 4 }
     ]
   },
   {
@@ -783,8 +801,8 @@ const FOG_ISLANDS_EXTENDED_56_ROWS = [
       "hidden",
       "hidden",
       "hidden",
-      { terrain: "brick", token: 10 },
-      "sea"
+      "sea",
+      { terrain: "brick", token: 10 }
     ]
   },
   {
@@ -828,20 +846,20 @@ const FOG_ISLANDS_EXTENDED_56_SETUP: FogOriginalSetup = buildFogOriginalSetupFro
       12: 1
     }),
     ports: [
-      { tileCoord: "1:-6", side: 3, type: "generic" },
-      { tileCoord: "6:-6", side: 1, type: "lumber" },
+      { tileCoord: "0:-5", side: 4, type: "generic" },
       { tileCoord: "0:-4", side: 0, type: "wool" },
-      { tileCoord: "6:-5", side: 0, type: "generic" },
       { tileCoord: "-1:-3", side: 3, type: "ore" },
-      { tileCoord: "5:-4", side: 4, type: "wool" },
-      { tileCoord: "6:-3", side: 0, type: "brick" },
       { tileCoord: "-2:-1", side: 3, type: "generic" },
-      { tileCoord: "-1:-1", side: 0, type: "generic" },
-      { tileCoord: "4:-1", side: 4, type: "generic" },
-      { tileCoord: "5:-2", side: 5, type: "grain" }
+      { tileCoord: "-1:0", side: 5, type: "generic" },
+      { tileCoord: "6:-6", side: 5, type: "lumber" },
+      { tileCoord: "7:-5", side: 5, type: "generic" },
+      { tileCoord: "6:-5", side: 2, type: "wool" },
+      { tileCoord: "6:-2", side: 5, type: "brick" },
+      { tileCoord: "6:-2", side: 1, type: "grain" },
+      { tileCoord: "5:-1", side: 3, type: "generic" }
     ],
     preserveExplicitPortTypes: true,
-    pirateCoord: "0:0"
+    pirateCoord: null
   }
 );
 
@@ -849,31 +867,26 @@ function coordKey(q: number, r: number): string {
   return `${q}:${r}`;
 }
 
-function coordSortKey(coord: string): [number, number] {
-  const [qPart, rPart] = coord.split(":");
-  return [Number(rPart), Number(qPart)];
-}
-
-function buildFogLayoutCoords(
-  fixedSeaCoords: readonly string[],
-  hiddenCoords: readonly string[],
-  visibleCoords: readonly string[]
-): string[] {
-  return [...new Set([...fixedSeaCoords, ...hiddenCoords, ...visibleCoords])].sort((left, right) => {
-    const [leftR, leftQ] = coordSortKey(left);
-    const [rightR, rightQ] = coordSortKey(right);
-    return leftR - rightR || leftQ - rightQ;
-  });
-}
-
 function buildFogOriginalSetupFromRows(
   rows: readonly FogRowSpec[],
-  config: Omit<FogOriginalSetup, "layoutCoords" | "fixedSeaCoords" | "hiddenCoords" | "visibleTiles">
+  config: Omit<
+    FogOriginalSetup,
+    | "layoutCoords"
+    | "fixedSeaCoords"
+    | "hiddenCoords"
+    | "visibleTiles"
+    | "visibleLandCoords"
+    | "faceupTerrainPool"
+    | "faceupTokenPool"
+  >
 ): FogOriginalSetup {
   const layoutCoords: string[] = [];
   const fixedSeaCoords: string[] = [];
   const hiddenCoords: string[] = [];
   const visibleTiles: Record<string, OfficialTileContentSpec> = {};
+  const visibleLandCoords: string[] = [];
+  const faceupTerrainPool: TileTerrain[] = [];
+  const faceupTokenPool: number[] = [];
 
   for (const row of rows) {
     for (const [index, cell] of row.cells.entries()) {
@@ -888,6 +901,11 @@ function buildFogOriginalSetupFromRows(
         continue;
       }
       visibleTiles[coord] = { ...cell };
+      visibleLandCoords.push(coord);
+      faceupTerrainPool.push(cell.terrain);
+      if (typeof cell.token === "number") {
+        faceupTokenPool.push(cell.token);
+      }
     }
   }
 
@@ -896,6 +914,9 @@ function buildFogOriginalSetupFromRows(
     fixedSeaCoords,
     hiddenCoords,
     visibleTiles,
+    visibleLandCoords,
+    faceupTerrainPool,
+    faceupTokenPool,
     ...config
   };
 }
@@ -1349,7 +1370,7 @@ function validateScenarioProfileOverrides(): void {
     assertCoordsWithinLayout(
       variantKey,
       layoutCoords,
-      override.sites?.map((site) => getOfficialSiteCoord(site)) ?? [],
+      override.sites?.flatMap((site) => getOfficialSiteCoords(site)) ?? [],
       "variant-site"
     );
     assertCoordsWithinLayout(
@@ -1401,7 +1422,7 @@ function validateOfficialFixedScenarioSpecs(): void {
     assertCoordsWithinLayout(
       variantKey,
       layoutCoords,
-      spec.sites?.map((site) => getOfficialSiteCoord(site)) ?? [],
+      spec.sites?.flatMap((site) => getOfficialSiteCoords(site)) ?? [],
       "fixed-site"
     );
     assertCoordsWithinLayout(
@@ -1416,14 +1437,85 @@ function validateOfficialFixedScenarioSpecs(): void {
       spec.pirateFleetPath ?? [],
       "pirate-fleet-path"
     );
+    if (spec.pirateSafeHexCoord) {
+      assertCoordsWithinLayout(variantKey, layoutCoords, [spec.pirateSafeHexCoord], "pirate-safe-hex");
+    }
+    if (spec.initialPlacements) {
+      assertCoordsWithinLayout(
+        variantKey,
+        layoutCoords,
+        spec.initialPlacements.flatMap((entry) => [
+          entry.settlementRef.tileCoord,
+          entry.shipRef.tileCoord
+        ]),
+        "initial-placement"
+      );
+    }
+    for (const group of spec.variablePoolGroups ?? []) {
+      assertCoordsWithinLayout(variantKey, layoutCoords, group, "variable-pool-group");
+    }
+    if (spec.forbiddenRedNumberCoords) {
+      assertCoordsWithinLayout(
+        variantKey,
+        layoutCoords,
+        spec.forbiddenRedNumberCoords,
+        "forbidden-red-number"
+      );
+    }
+    if (spec.forbiddenNumbersByCoord) {
+      assertCoordsWithinLayout(
+        variantKey,
+        layoutCoords,
+        Object.keys(spec.forbiddenNumbersByCoord),
+        "forbidden-numbers"
+      );
+    }
     for (const group of spec.logicalIslandGroups ?? []) {
       assertCoordsWithinLayout(variantKey, layoutCoords, group, "fixed-logical-island-group");
     }
   }
 }
 
+function validateFogOriginalSetups(): void {
+  const entries: ReadonlyArray<readonly [string, FogOriginalSetup, number]> = [
+    ["fog_islands:standard:3", FOG_ISLANDS_STANDARD_3_SETUP, 42],
+    ["fog_islands:standard:4", FOG_ISLANDS_STANDARD_4_SETUP, 42],
+    ["fog_islands:extended:56", FOG_ISLANDS_EXTENDED_56_SETUP, 56]
+  ];
+  for (const [label, setup, expectedCount] of entries) {
+    if (setup.layoutCoords.length !== expectedCount) {
+      throw new Error(`Unexpected Fog Islands layout count for ${label}: ${setup.layoutCoords.length} !== ${expectedCount}.`);
+    }
+    if (new Set(setup.layoutCoords).size !== setup.layoutCoords.length) {
+      throw new Error(`Duplicate Fog Islands layout coord in ${label}.`);
+    }
+    assertCoordsWithinLayout(label, setup.layoutCoords, setup.fixedSeaCoords, "fog-sea");
+    assertCoordsWithinLayout(label, setup.layoutCoords, setup.hiddenCoords, "fog-hidden");
+    assertCoordsWithinLayout(label, setup.layoutCoords, setup.visibleLandCoords, "fog-visible-land");
+    assertCoordsWithinLayout(
+      label,
+      setup.layoutCoords,
+      setup.ports.map((placement) => placement.tileCoord),
+      "fog-port"
+    );
+    if (setup.pirateCoord) {
+      assertCoordsWithinLayout(label, setup.layoutCoords, [setup.pirateCoord], "fog-pirate");
+    }
+    if (setup.hiddenTerrainPool.length !== setup.hiddenCoords.length) {
+      throw new Error(`Fog Islands hidden terrain pool mismatch for ${label}.`);
+    }
+    const expectedHiddenTokens = setup.hiddenTerrainPool.filter(
+      (terrain) => terrain !== "sea" && terrain !== "desert"
+    ).length;
+    if (setup.hiddenTokenPool.length !== expectedHiddenTokens) {
+      throw new Error(`Fog Islands hidden token pool mismatch for ${label}.`);
+    }
+  }
+}
+
 validateScenarioProfileOverrides();
 validateOfficialFixedScenarioSpecs();
+validateFogOriginalSetups();
 
 function parseCoordKey(coord: string): BoardLayoutTile {
   const [qPart, rPart] = coord.split(":");
@@ -1441,42 +1533,72 @@ export function getSeafarersBoardLayout(input: {
 }): ScenarioBoardLayout {
   const profile = createProfile(input.boardSize, input.scenarioId, input.playerCount);
   const fogSetup = getFogIslandsOriginalSetup(input);
-  const fixedSpec =
-    input.layoutMode === "official_fixed"
-      ? getOfficialFixedScenarioSpec(input.scenarioId, input.boardSize, input.playerCount)
-      : null;
-  const layoutCoords = fixedSpec?.layoutCoords ?? profile.layoutCoords;
-  const fixedPortDistribution =
-    fixedSpec?.portDistribution && fixedSpec.portDistribution.length > 0
-      ? [...fixedSpec.portDistribution]
-      : fixedSpec && fixedSpec.ports.every((placement) => placement.type !== undefined)
-        ? fixedSpec.ports.map((placement) => placement.type!)
-        : [...profile.portDistribution];
+  const officialSpec = getOfficialFixedScenarioSpec(
+    input.scenarioId,
+    input.boardSize,
+    input.playerCount
+  );
+  const layoutCoords = officialSpec?.layoutCoords ?? profile.layoutCoords;
+  const isForgottenTribe = input.scenarioId === "seafarers.forgotten_tribe";
+
+  if (fogSetup) {
+    const portDistribution = fogSetup.ports.every((placement) => placement.type !== undefined)
+      ? fogSetup.ports.map((placement) => placement.type!)
+      : [...profile.portDistribution];
+    return {
+      contentMode: "scenario",
+      boardSize: input.boardSize,
+      tiles: layoutCoords.map(parseCoordKey),
+      portDistribution,
+      explicitPortPlacements: fogSetup.ports.map((placement) => ({
+        tileCoord: placement.tileCoord,
+        side: placement.side,
+        ...(placement.type ? { type: placement.type } : {})
+      })),
+      preserveExplicitPortTypes: input.layoutMode === "official_fixed"
+    };
+  }
+
+  if (officialSpec) {
+    const officialPortDistribution = isForgottenTribe
+      ? []
+      : officialSpec.portDistribution && officialSpec.portDistribution.length > 0
+        ? [...officialSpec.portDistribution]
+        : officialSpec.ports.every((placement) => placement.type !== undefined)
+          ? officialSpec.ports.map((placement) => placement.type!)
+          : [...profile.portDistribution];
+    return {
+      contentMode: "scenario",
+      boardSize: input.boardSize,
+      tiles: layoutCoords.map(parseCoordKey),
+      portDistribution: officialPortDistribution,
+      ...(!isForgottenTribe && officialSpec.ports.length > 0
+        ? {
+            explicitPortPlacements: officialSpec.ports.map((placement) => ({
+              tileCoord: placement.tileCoord,
+              side: placement.side,
+              ...(placement.type ? { type: placement.type } : {})
+            })),
+            preserveExplicitPortTypes:
+              input.layoutMode === "official_fixed" ||
+              input.scenarioId === "seafarers.pirate_islands"
+          }
+        : {})
+    };
+  }
+
   return {
     contentMode: "scenario",
     boardSize: input.boardSize,
     tiles: layoutCoords.map(parseCoordKey),
-    portDistribution: fixedSpec && fixedSpec.ports.length > 0 ? fixedPortDistribution : [...profile.portDistribution],
-    ...(fixedSpec && fixedSpec.ports.length > 0
+    portDistribution: isForgottenTribe ? [] : [...profile.portDistribution],
+    ...(!isForgottenTribe && profile.explicitPortPlacements && profile.explicitPortPlacements.length > 0
       ? {
-          explicitPortPlacements: fixedSpec.ports.map((placement) => ({
+          explicitPortPlacements: profile.explicitPortPlacements.map((placement) => ({
             tileCoord: placement.tileCoord,
             side: placement.side,
             ...(placement.type ? { type: placement.type } : {})
           }))
-        }
-      : profile.explicitPortPlacements && profile.explicitPortPlacements.length > 0
-        ? {
-            explicitPortPlacements: profile.explicitPortPlacements.map((placement) => ({
-              tileCoord: placement.tileCoord,
-              side: placement.side,
-              ...(placement.type ? { type: placement.type } : {})
-            }))
-          }
-      : {}),
-    ...(fogSetup
-      ? {
-          preserveExplicitPortTypes: fogSetup.preserveExplicitPortTypes
         }
       : {})
   };
@@ -1703,19 +1825,20 @@ function applyOfficialFixedScenarioTileContents(
 
 function applyFogIslandsOriginalTileContents(
   setup: FogOriginalSetup,
+  layoutMode: LayoutMode,
   rng: SeededRandom,
   tiles: TileView[]
 ): void {
   const fixedSeaCoords = new Set(setup.fixedSeaCoords);
   const hiddenCoords = new Set(setup.hiddenCoords);
-  const fixedVisibleTiles = new Map(Object.entries(setup.visibleTiles ?? {}));
-  const hasExplicitRobber = [...fixedVisibleTiles.values()].some((tile) => tile.robber === true);
-  const variableVisibleTerrains = setup.faceupTerrainPool ? rng.shuffle([...setup.faceupTerrainPool]) : [];
-  const variableVisibleTokens = setup.faceupTokenPool ? rng.shuffle([...setup.faceupTokenPool]) : [];
+  const fixedVisibleTiles = new Map(Object.entries(setup.visibleTiles));
+  const useVariableFaceup = layoutMode === "official_variable";
   const variableVisibleTerrainByCoord = new Map<string, TileTerrain>();
   const variableVisibleTokenByCoord = new Map<string, number>();
 
-  if (setup.visibleLandCoords) {
+  if (useVariableFaceup) {
+    const variableVisibleTerrains = rng.shuffle([...setup.faceupTerrainPool]);
+    const variableVisibleTokens = rng.shuffle([...setup.faceupTokenPool]);
     if (variableVisibleTerrains.length !== setup.visibleLandCoords.length) {
       throw new Error("Fog Islands faceup terrain pool does not match the visible coord count.");
     }
@@ -1739,12 +1862,6 @@ function applyFogIslandsOriginalTileContents(
 
   for (const tile of tiles) {
     const key = coordKey(tile.q, tile.r);
-    const fixedVisibleTile = fixedVisibleTiles.get(key) ?? null;
-    const variableVisibleTerrain = variableVisibleTerrainByCoord.get(key) ?? null;
-    const terrain = fixedSeaCoords.has(key)
-      ? "sea"
-      : fixedVisibleTile?.terrain ?? variableVisibleTerrain;
-
     tile.robber = false;
     tile.occupant = null;
 
@@ -1758,26 +1875,405 @@ function applyFogIslandsOriginalTileContents(
       continue;
     }
 
-    const resolvedTerrain = terrain ?? "sea";
+    if (fixedSeaCoords.has(key)) {
+      tile.kind = "sea";
+      tile.terrain = "sea";
+      tile.resource = "desert";
+      tile.token = null;
+      tile.hidden = false;
+      tile.discovered = true;
+      continue;
+    }
+
+    if (useVariableFaceup) {
+      const resolvedTerrain = variableVisibleTerrainByCoord.get(key) ?? "sea";
+      tile.kind = resolvedTerrain === "sea" ? "sea" : "land";
+      tile.terrain = resolvedTerrain;
+      tile.resource = getResourceForTerrain(resolvedTerrain);
+      tile.token = variableVisibleTokenByCoord.get(key) ?? null;
+      tile.robber = false;
+      tile.hidden = false;
+      tile.discovered = true;
+      continue;
+    }
+
+    const fixedVisibleTile = fixedVisibleTiles.get(key) ?? null;
+    const resolvedTerrain = fixedVisibleTile?.terrain ?? "sea";
     tile.kind = resolvedTerrain === "sea" ? "sea" : "land";
     tile.terrain = resolvedTerrain;
     tile.resource = getResourceForTerrain(resolvedTerrain);
-    tile.token = fixedVisibleTile?.token ?? variableVisibleTokenByCoord.get(key) ?? null;
+    tile.token = fixedVisibleTile?.token ?? null;
     tile.robber = fixedVisibleTile?.robber ?? false;
     tile.hidden = false;
     tile.discovered = true;
   }
 
-  const pirateTile = tiles.find((tile) => coordKey(tile.q, tile.r) === setup.pirateCoord);
-  if (pirateTile) {
-    pirateTile.occupant = "pirate";
+  if (setup.pirateCoord !== null) {
+    const pirateTile = tiles.find((tile) => coordKey(tile.q, tile.r) === setup.pirateCoord);
+    if (pirateTile) {
+      pirateTile.occupant = "pirate";
+    }
   }
 
-  if (!hasExplicitRobber) {
-    const robberTile = tiles.find((tile) => tile.token === 12 && tile.terrain !== "sea" && tile.kind !== "sea");
-    if (robberTile) {
-      robberTile.robber = true;
+  const hasRobber = tiles.some((tile) => tile.robber);
+  if (!hasRobber) {
+    const twelveLandTiles = tiles.filter(
+      (tile) => tile.token === 12 && tile.terrain !== "sea" && tile.kind !== "sea"
+    );
+    const preferredRobberTile =
+      twelveLandTiles.find((tile) => tile.terrain === "grain") ?? twelveLandTiles[0] ?? null;
+    if (preferredRobberTile) {
+      preferredRobberTile.robber = true;
     }
+  }
+}
+
+function collectLargestLandComponentCoords(tiles: TileView[]): Set<string> {
+  const landCoords = new Set<string>();
+  for (const tile of tiles) {
+    if (tile.terrain !== null && tile.terrain !== "sea" && tile.kind !== "sea") {
+      landCoords.add(coordKey(tile.q, tile.r));
+    }
+  }
+  const adjacency = buildTileAdjacencyByCoord(tiles);
+  const visited = new Set<string>();
+  let largest = new Set<string>();
+
+  for (const coord of landCoords) {
+    if (visited.has(coord)) {
+      continue;
+    }
+    const component = new Set<string>([coord]);
+    const queue = [coord];
+    visited.add(coord);
+
+    while (queue.length > 0) {
+      const current = queue.shift();
+      if (!current) {
+        continue;
+      }
+      for (const neighbor of adjacency.get(current) ?? []) {
+        if (!landCoords.has(neighbor) || visited.has(neighbor)) {
+          continue;
+        }
+        visited.add(neighbor);
+        component.add(neighbor);
+        queue.push(neighbor);
+      }
+    }
+
+    if (component.size > largest.size) {
+      largest = component;
+    }
+  }
+
+  return largest;
+}
+
+function assignVariableScenarioTokens(
+  targetCoords: readonly string[],
+  tokenPool: readonly number[],
+  tiles: TileView[],
+  rules: ScenarioTokenRules,
+  rng: SeededRandom
+): Map<string, number> {
+  if (targetCoords.length !== tokenPool.length) {
+    throw new Error(
+      `Variable Seafarers token count mismatch: ${targetCoords.length} targets, ${tokenPool.length} tokens.`
+    );
+  }
+  if (targetCoords.length === 0) {
+    return new Map();
+  }
+
+  const targetCoordSet = new Set(targetCoords);
+  const tileByCoord = new Map(tiles.map((tile) => [coordKey(tile.q, tile.r), tile]));
+  const adjacency = buildTileAdjacencyByCoord(tiles);
+
+  // Preserve fixed tokens on tiles outside the shuffled pool so adjacent-red checks respect them.
+  const fixedTokensByCoord = new Map<string, number>();
+  for (const tile of tiles) {
+    const coord = coordKey(tile.q, tile.r);
+    if (!targetCoordSet.has(coord) && typeof tile.token === "number") {
+      fixedTokensByCoord.set(coord, tile.token);
+    }
+  }
+
+  const coordForbiddenSet = new Set<number>();
+  for (const forbidden of Object.values(rules.forbiddenNumbersByCoord)) {
+    if (!forbidden) {
+      continue;
+    }
+    for (const token of forbidden) {
+      coordForbiddenSet.add(token);
+    }
+  }
+
+  // Place tokens in descending constraint-tightness tiers:
+  // 1) red (6, 8), 2) low (2, 3, 11, 12) if constrained, 3) coord-forbidden, 4) unconstrained.
+  const redTokens: number[] = [];
+  const lowTokens: number[] = [];
+  const forbiddenTokens: number[] = [];
+  const otherTokens: number[] = [];
+  for (const token of tokenPool) {
+    if (isRedNumberToken(token)) {
+      redTokens.push(token);
+    } else if (rules.forbidLowNumbersOnForestOrPasture && isLowNumberToken(token)) {
+      lowTokens.push(token);
+    } else if (coordForbiddenSet.has(token)) {
+      forbiddenTokens.push(token);
+    } else {
+      otherTokens.push(token);
+    }
+  }
+
+  for (let attempt = 0; attempt < 256; attempt += 1) {
+    const assigned = new Map<string, number>(fixedTokensByCoord);
+    const remainingCoords = rng.shuffle([...targetCoords]);
+    const orderedTokens = [
+      ...rng.shuffle([...redTokens]),
+      ...rng.shuffle([...lowTokens]),
+      ...rng.shuffle([...forbiddenTokens]),
+      ...rng.shuffle([...otherTokens])
+    ];
+
+    let valid = true;
+    for (const token of orderedTokens) {
+      let chosenIndex = -1;
+      for (let idx = 0; idx < remainingCoords.length; idx += 1) {
+        const coord = remainingCoords[idx]!;
+        const tile = tileByCoord.get(coord);
+        if (!tile) {
+          continue;
+        }
+        if (
+          isScenarioTokenAllowed(
+            { coord, terrain: tile.terrain ?? "desert" },
+            token,
+            assigned,
+            adjacency,
+            rules
+          )
+        ) {
+          chosenIndex = idx;
+          break;
+        }
+      }
+      if (chosenIndex < 0) {
+        valid = false;
+        break;
+      }
+      const chosenCoord = remainingCoords[chosenIndex]!;
+      assigned.set(chosenCoord, token);
+      remainingCoords.splice(chosenIndex, 1);
+    }
+
+    if (valid) {
+      const result = new Map<string, number>();
+      for (const coord of targetCoords) {
+        const assignedToken = assigned.get(coord);
+        if (assignedToken !== undefined) {
+          result.set(coord, assignedToken);
+        }
+      }
+      return result;
+    }
+  }
+
+  throw new Error("Unable to assign official variable Seafarers number tokens.");
+}
+
+function applyOfficialVariableScenarioTileContents(
+  spec: OfficialFixedScenarioSpec,
+  input: {
+    boardSize: BoardSize;
+    scenarioId: ScenarioId;
+    layoutMode: LayoutMode;
+    playerCount: number;
+  },
+  rng: SeededRandom,
+  tiles: TileView[]
+): void {
+  // Start from the exact official board topology (layoutCoords, sea, islands, deserts, pirate).
+  applyOfficialFixedScenarioTileContents(spec, tiles);
+  for (const tile of tiles) {
+    tile.robber = false;
+  }
+
+  const profile = createProfile(input.boardSize, input.scenarioId, input.playerCount);
+  const forbiddenNumbersByCoord: Record<string, readonly number[]> = {};
+  for (const [coord, forbidden] of Object.entries(profile.variableTokenRules.forbiddenNumbersByCoord)) {
+    if (forbidden && forbidden.length > 0) {
+      forbiddenNumbersByCoord[coord] = [...forbidden];
+    }
+  }
+  for (const [coord, forbidden] of Object.entries(spec.forbiddenNumbersByCoord ?? {})) {
+    if (forbidden && forbidden.length > 0) {
+      const existing = forbiddenNumbersByCoord[coord] ?? [];
+      forbiddenNumbersByCoord[coord] = [...new Set([...existing, ...forbidden])];
+    }
+  }
+  for (const coord of spec.forbiddenRedNumberCoords ?? []) {
+    const existing = forbiddenNumbersByCoord[coord] ?? [];
+    forbiddenNumbersByCoord[coord] = [...new Set([...existing, 6, 8])];
+  }
+
+  const rules: ScenarioTokenRules = {
+    forbidAdjacentRedNumbers: profile.variableTokenRules.forbidAdjacentRedNumbers,
+    forbidRedNumbersOnGold:
+      profile.variableTokenRules.forbidRedNumbersOnGold ||
+      input.scenarioId === "seafarers.through_the_desert" ||
+      input.scenarioId === "seafarers.cloth_for_catan",
+    forbidLowNumbersOnForestOrPasture:
+      profile.variableTokenRules.forbidLowNumbersOnForestOrPasture ||
+      input.scenarioId === "seafarers.four_islands" ||
+      input.scenarioId === "seafarers.six_islands",
+    forbiddenNumbersByCoord
+  };
+
+  const tileByCoord = new Map(tiles.map((tile) => [coordKey(tile.q, tile.r), tile]));
+
+  const shuffleCoordGroup = (groupCoords: readonly string[]): void => {
+    const groupTiles = groupCoords
+      .map((coord) => tileByCoord.get(coord) ?? null)
+      .filter((tile): tile is TileView => tile !== null);
+    if (groupTiles.length <= 1) {
+      return;
+    }
+
+    const terrainPool = rng.shuffle(groupTiles.map((tile) => tile.terrain ?? "desert"));
+    const tokenPool = groupTiles
+      .map((tile) => tile.token)
+      .filter((token): token is number => typeof token === "number");
+
+    const tokenTargetCoords: string[] = [];
+    for (const [index, tile] of groupTiles.entries()) {
+      const terrain = terrainPool[index]!;
+      tile.terrain = terrain;
+      tile.kind = terrain === "sea" ? "sea" : "land";
+      tile.resource = getResourceForTerrain(terrain);
+      tile.token = null;
+      if (terrain !== "sea" && terrain !== "desert") {
+        tokenTargetCoords.push(coordKey(tile.q, tile.r));
+      }
+    }
+
+    if (tokenPool.length > 0) {
+      const assignedTokens = assignVariableScenarioTokens(
+        tokenTargetCoords,
+        tokenPool,
+        tiles,
+        rules,
+        rng
+      );
+      for (const [coord, token] of assignedTokens.entries()) {
+        const tile = tileByCoord.get(coord);
+        if (tile) {
+          tile.token = token;
+        }
+      }
+    }
+  };
+
+  if (spec.variablePoolGroups && spec.variablePoolGroups.length > 0) {
+    for (const poolGroup of spec.variablePoolGroups) {
+      shuffleCoordGroup(poolGroup);
+    }
+  } else {
+    switch (input.scenarioId) {
+      case "seafarers.heading_for_new_shores":
+      case "seafarers.forgotten_tribe": {
+        const mainIslandCoords = [...collectLargestLandComponentCoords(tiles)];
+        shuffleCoordGroup(mainIslandCoords);
+        break;
+      }
+      case "seafarers.four_islands":
+      case "seafarers.six_islands": {
+        const allLandCoords = tiles
+          .filter((tile) => tile.terrain !== null && tile.terrain !== "sea" && tile.kind !== "sea")
+          .map((tile) => coordKey(tile.q, tile.r));
+        shuffleCoordGroup(allLandCoords);
+        break;
+      }
+      case "seafarers.through_the_desert": {
+        // Desert strip and sea stay fixed; productive land + gold shuffle with no 6/8 on gold.
+        const shuffleCoords = tiles
+          .filter(
+            (tile) =>
+              tile.terrain !== null &&
+              tile.terrain !== "sea" &&
+              tile.terrain !== "desert" &&
+              tile.kind !== "sea"
+          )
+          .map((tile) => coordKey(tile.q, tile.r));
+        shuffleCoordGroup(shuffleCoords);
+        break;
+      }
+      case "seafarers.cloth_for_catan": {
+        // Central village islets and sea stay fixed; twin main islands shuffle.
+        const centralVillageCoords = new Set<string>();
+        for (const site of spec.sites ?? []) {
+          if (site.type === "village") {
+            const coord = site.edgeRef?.tileCoord ?? site.ref?.tileCoord;
+            if (coord) {
+              centralVillageCoords.add(coord);
+            }
+          }
+        }
+        const twinIslandCoords = tiles
+          .filter((tile) => {
+            const coord = coordKey(tile.q, tile.r);
+            return (
+              tile.terrain !== null &&
+              tile.terrain !== "sea" &&
+              tile.kind !== "sea" &&
+              !centralVillageCoords.has(coord)
+            );
+          })
+          .map((tile) => coordKey(tile.q, tile.r));
+        shuffleCoordGroup(twinIslandCoords);
+        break;
+      }
+      case "seafarers.wonders_of_catan": {
+        // Deserts, small outer islands, wonder markers, and 'x' markers stay fixed;
+        // main-island productive hexes shuffle while forbidding 6/8 on the 2 desert-border hexes.
+        const mainIslandCoords = collectLargestLandComponentCoords(tiles);
+        const shuffleCoords = [...mainIslandCoords].filter((coord) => {
+          const tile = tileByCoord.get(coord);
+          return tile !== undefined && tile.terrain !== "desert";
+        });
+        shuffleCoordGroup(shuffleCoords);
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  // Place robber according to official 2025 scenario rules.
+  const desertTiles = tiles.filter((tile) => tile.terrain === "desert" && tile.kind !== "sea");
+  const middleDesertTile =
+    desertTiles.length > 0 ? desertTiles[Math.floor(desertTiles.length / 2)] ?? null : null;
+  const twelveTile =
+    tiles.find((tile) => tile.token === 12 && tile.terrain !== "sea" && tile.kind !== "sea") ??
+    null;
+  const elevenTile =
+    tiles.find((tile) => tile.token === 11 && tile.terrain !== "sea" && tile.kind !== "sea") ??
+    null;
+
+  let robberTile: TileView | null = null;
+  if (profile.variableRobberPlacement === "token_12") {
+    robberTile = twelveTile ?? elevenTile ?? middleDesertTile;
+  } else if (profile.variableRobberPlacement === "first_desert") {
+    robberTile = middleDesertTile ?? twelveTile;
+  } else {
+    robberTile = middleDesertTile ?? twelveTile ?? elevenTile;
+  }
+  if (!robberTile) {
+    robberTile = tiles.find((tile) => tile.terrain !== "sea" && tile.kind !== "sea") ?? null;
+  }
+  if (robberTile) {
+    robberTile.robber = true;
   }
 }
 
@@ -1791,30 +2287,52 @@ export function applySeafarersTileContents(
   rng: SeededRandom,
   tiles: TileView[]
 ): void {
-  const fixedSpec =
-    input.layoutMode === "official_fixed"
-      ? getOfficialFixedScenarioSpec(input.scenarioId, input.boardSize, input.playerCount)
-      : null;
-  if (fixedSpec && Object.keys(fixedSpec.tiles).length > 0) {
-    const { defaultRobberTileId, firstDesertTileId, pirateTileId } = applyOfficialFixedScenarioTileContents(
-      fixedSpec,
-      tiles
-    );
-    if (!defaultRobberTileId) {
-      const robberTileId = resolveScenarioRobberTileId(input, tiles, defaultRobberTileId, firstDesertTileId);
-      if (robberTileId) {
-        const robberTile = tiles.find((tile) => tile.id === robberTileId);
-        if (robberTile) {
-          robberTile.robber = true;
+  const fogSetup = getFogIslandsOriginalSetup(input);
+  if (fogSetup) {
+    const fogRng =
+      input.layoutMode === "official_fixed"
+        ? new SeededRandom(`seafarers:fixed:${input.scenarioId}:${input.boardSize}:${input.playerCount}`)
+        : rng;
+    applyFogIslandsOriginalTileContents(fogSetup, input.layoutMode, fogRng, tiles);
+    return;
+  }
+
+  const officialSpec = getOfficialFixedScenarioSpec(
+    input.scenarioId,
+    input.boardSize,
+    input.playerCount
+  );
+  if (officialSpec && Object.keys(officialSpec.tiles).length > 0) {
+    if (
+      input.layoutMode === "official_fixed" ||
+      input.scenarioId === "seafarers.pirate_islands"
+    ) {
+      const { defaultRobberTileId, firstDesertTileId, pirateTileId } =
+        applyOfficialFixedScenarioTileContents(officialSpec, tiles);
+      if (!defaultRobberTileId && input.scenarioId !== "seafarers.pirate_islands") {
+        const robberTileId = resolveScenarioRobberTileId(
+          input,
+          tiles,
+          defaultRobberTileId,
+          firstDesertTileId
+        );
+        if (robberTileId) {
+          const robberTile = tiles.find((tile) => tile.id === robberTileId);
+          if (robberTile) {
+            robberTile.robber = true;
+          }
         }
       }
-    }
-    if (!pirateTileId) {
-      const fallbackPirateTile = tiles.find((tile) => tile.terrain === "sea");
-      if (fallbackPirateTile && input.scenarioId === "seafarers.pirate_islands") {
-        fallbackPirateTile.occupant = "pirate";
+      if (!pirateTileId && input.scenarioId === "seafarers.pirate_islands") {
+        const fallbackPirateTile = tiles.find((tile) => tile.terrain === "sea");
+        if (fallbackPirateTile) {
+          fallbackPirateTile.occupant = "pirate";
+        }
       }
+      return;
     }
+
+    applyOfficialVariableScenarioTileContents(officialSpec, input, rng, tiles);
     return;
   }
 
@@ -1822,11 +2340,6 @@ export function applySeafarersTileContents(
     input.layoutMode === "official_fixed"
       ? new SeededRandom(`seafarers:fixed:${input.scenarioId}:${input.boardSize}:${input.playerCount}`)
       : rng;
-  const fogSetup = getFogIslandsOriginalSetup(input);
-  if (fogSetup) {
-    applyFogIslandsOriginalTileContents(fogSetup, placementRng, tiles);
-    return;
-  }
 
   const profile = createProfile(input.boardSize, input.scenarioId, input.playerCount);
   const specByCoord = new Map<string, "sea" | "land" | "fog_land" | "fog_sea" | "gold" | "desert">();
@@ -2165,11 +2678,28 @@ function resolveVillageSiteVertexId(
   return resolveVertexIdFromRef(tilesByCoord, site.ref);
 }
 
-function getOfficialSiteCoord(site: OfficialSiteSpec): string {
-  if (site.type === "village") {
-    return site.edgeRef?.tileCoord ?? site.ref?.tileCoord ?? "";
+function getOfficialSiteCoords(site: OfficialSiteSpec): string[] {
+  switch (site.type) {
+    case "village": {
+      const coord = site.edgeRef?.tileCoord ?? site.ref?.tileCoord;
+      return coord ? [coord] : [];
+    }
+    case "landing":
+    case "fortress":
+      return [site.ref.tileCoord];
+    case "wonder": {
+      const coords: string[] = [];
+      if (site.ref) {
+        coords.push(site.ref.tileCoord);
+      }
+      if (site.markerRefs) {
+        for (const ref of site.markerRefs) {
+          coords.push(ref.tileCoord);
+        }
+      }
+      return coords;
+    }
   }
-  return site.ref.tileCoord;
 }
 
 function createOfficialScenarioSites(
@@ -2177,12 +2707,22 @@ function createOfficialScenarioSites(
   input: {
     scenarioId: ScenarioId;
     boardSize: BoardSize;
+    playerCount: number;
   },
   tilesByCoord: Map<string, TileView>
 ): BoardSiteView[] {
-  return (spec.sites ?? []).map((siteSpec, index) => {
+  const activeColorCount = Math.max(3, Math.min(input.playerCount, SCENARIO_COLOR_ORDER.length));
+  const activeColors = new Set<PlayerColor>(SCENARIO_COLOR_ORDER.slice(0, activeColorCount));
+  const sites: BoardSiteView[] = [];
+  let villageIndex = 0;
+  let landingIndex = 0;
+  let fortressIndex = 0;
+  let wonderIndex = 0;
+
+  for (const siteSpec of spec.sites ?? []) {
     switch (siteSpec.type) {
       case "village": {
+        villageIndex += 1;
         const vertexId = resolveVillageSiteVertexId(tilesByCoord, siteSpec);
         const edgeId = siteSpec.edgeRef ? resolveEdgeIdFromRef(tilesByCoord, siteSpec.edgeRef) : null;
         const numberToken =
@@ -2203,8 +2743,8 @@ function createOfficialScenarioSites(
             `Missing number token for village site at ${locationLabel}.`
           );
         }
-        return {
-          id: `site-village-${index + 1}`,
+        sites.push({
+          id: `site-village-${villageIndex}`,
           type: "village",
           scenarioId: "seafarers.cloth_for_catan",
           vertexId,
@@ -2212,49 +2752,104 @@ function createOfficialScenarioSites(
           numberToken,
           clothSupply: siteSpec.clothSupply ?? 5,
           initialClothSupply: siteSpec.initialClothSupply ?? 5
-        } satisfies BoardSiteView;
+        } satisfies BoardSiteView);
+        break;
       }
-      case "landing":
-        return {
-          id: `site-landing-${index + 1}`,
+      case "landing": {
+        if (siteSpec.color !== undefined && !activeColors.has(siteSpec.color)) {
+          break;
+        }
+        const resolvedColor = siteSpec.color ?? SCENARIO_COLOR_ORDER[landingIndex] ?? null;
+        landingIndex += 1;
+        sites.push({
+          id: `site-landing-${landingIndex}`,
           type: "landing",
           scenarioId: "seafarers.pirate_islands",
           vertexId: resolveVertexIdFromRef(tilesByCoord, siteSpec.ref),
-          beachheadColor: SCENARIO_COLOR_ORDER[index] ?? null
-        } satisfies BoardSiteView;
-      case "fortress":
-        return {
-          id: `site-fortress-${index + 1}`,
+          beachheadColor: resolvedColor
+        } satisfies BoardSiteView);
+        break;
+      }
+      case "fortress": {
+        if (siteSpec.color !== undefined && !activeColors.has(siteSpec.color)) {
+          break;
+        }
+        const resolvedColor = siteSpec.color ?? SCENARIO_COLOR_ORDER[fortressIndex] ?? null;
+        fortressIndex += 1;
+        sites.push({
+          id: `site-fortress-${fortressIndex}`,
           type: "fortress",
           scenarioId: "seafarers.pirate_islands",
           vertexId: resolveVertexIdFromRef(tilesByCoord, siteSpec.ref),
           pirateLairCount: siteSpec.pirateLairCount ?? 3,
-          fortressColor: SCENARIO_COLOR_ORDER[index] ?? null,
+          fortressColor: resolvedColor,
           captured: false
-        } satisfies BoardSiteView;
+        } satisfies BoardSiteView);
+        break;
+      }
       case "wonder": {
+        wonderIndex += 1;
         const config = getWonderConfig(input.boardSize, siteSpec.wonderId);
-        return {
-          id: `site-wonder-${index + 1}`,
+        if (siteSpec.offBoard === true) {
+          sites.push({
+            id: `site-wonder-${wonderIndex}`,
+            type: "wonder",
+            scenarioId: "seafarers.wonders_of_catan",
+            vertexId: "",
+            wonderId: siteSpec.wonderId,
+            requirementId: config.requirementId,
+            buildCost: { ...config.buildCost },
+            progress: 0,
+            maxProgress: 4,
+            claimed: false,
+            markerVertexIds: []
+          } satisfies BoardSiteView);
+          break;
+        }
+        const markerVertexIds = (
+          siteSpec.markerRefs ?? (siteSpec.ref ? [siteSpec.ref] : [])
+        ).map((ref) => resolveVertexIdFromRef(tilesByCoord, ref));
+        const primaryVertexId = siteSpec.ref
+          ? resolveVertexIdFromRef(tilesByCoord, siteSpec.ref)
+          : markerVertexIds[0] ?? "";
+        sites.push({
+          id: `site-wonder-${wonderIndex}`,
           type: "wonder",
           scenarioId: "seafarers.wonders_of_catan",
-          vertexId: resolveVertexIdFromRef(tilesByCoord, siteSpec.ref),
+          vertexId: primaryVertexId,
           wonderId: siteSpec.wonderId,
           requirementId: config.requirementId,
           buildCost: { ...config.buildCost },
           progress: 0,
-          claimed: false
-        } satisfies BoardSiteView;
+          maxProgress: 4,
+          claimed: false,
+          markerVertexIds
+        } satisfies BoardSiteView);
+        break;
       }
     }
-  });
+  }
+
+  return sites;
 }
 
 function createOfficialScenarioMarkers(
   spec: OfficialFixedScenarioSpec,
-  tilesByCoord: Map<string, TileView>
+  tilesByCoord: Map<string, TileView>,
+  rng: SeededRandom
 ): ScenarioMarkerView[] {
-  return (spec.markers ?? []).map((markerSpec, index) => {
+  const markerSpecs = spec.markers ?? [];
+  const shuffledForgottenPortTypes = rng.shuffle(
+    markerSpecs
+      .filter(
+        (markerSpec): markerSpec is Extract<OfficialMarkerSpec, { type: "forgotten_tribe_port" }> =>
+          markerSpec.type === "forgotten_tribe_port"
+      )
+      .map((markerSpec) => markerSpec.portType)
+  );
+  let forgottenPortIndex = 0;
+
+  return markerSpecs.map((markerSpec, index) => {
     switch (markerSpec.type) {
       case "forgotten_tribe_vp":
         return {
@@ -2268,20 +2863,24 @@ function createOfficialScenarioMarkers(
           type: "forgotten_tribe_development",
           edgeId: resolveEdgeIdFromRef(tilesByCoord, markerSpec.ref)
         } satisfies ScenarioMarkerView;
-      case "forgotten_tribe_port":
+      case "forgotten_tribe_port": {
+        const portType = shuffledForgottenPortTypes[forgottenPortIndex] ?? markerSpec.portType;
+        forgottenPortIndex += 1;
         return {
-          id: `marker-forgotten-port-${markerSpec.portType}-${index + 1}`,
+          id: `marker-forgotten-port-${portType}-${index + 1}`,
           type: "forgotten_tribe_port",
           edgeId: resolveEdgeIdFromRef(tilesByCoord, markerSpec.ref),
-          portType: markerSpec.portType
+          portType
         } satisfies ScenarioMarkerView;
+      }
       case "wonder_block":
         return {
           id: `marker-wonder-block-${index + 1}`,
           type: "wonder_block",
           vertexId: resolveVertexIdFromRef(tilesByCoord, markerSpec.ref),
           scenarioId: "seafarers.wonders_of_catan",
-          marker: markerSpec.marker
+          marker: markerSpec.marker,
+          ...(markerSpec.wonderId !== undefined ? { wonderId: markerSpec.wonderId } : {})
         } satisfies ScenarioMarkerView;
     }
   });
@@ -2321,7 +2920,8 @@ export function createSeafarersScenarioFeatures(
   },
   tiles: TileView[],
   vertices: VertexView[],
-  edges: EdgeView[]
+  edges: EdgeView[],
+  rng?: SeededRandom
 ): ScenarioFeatures {
   const profile = createProfile(input.boardSize, input.scenarioId, input.playerCount);
   const resolvedPlayerCount = resolveScenarioPlayerCount(input.playerCount, input.boardSize);
@@ -2330,15 +2930,16 @@ export function createSeafarersScenarioFeatures(
     input.boardSize,
     resolvedPlayerCount
   );
-  const fixedSpec =
-    input.layoutMode === "official_fixed"
-      ? getOfficialFixedScenarioSpec(input.scenarioId, input.boardSize, input.playerCount)
-      : null;
+  const officialSpec = getOfficialFixedScenarioSpec(
+    input.scenarioId,
+    input.boardSize,
+    input.playerCount
+  );
   const scenarioProfile =
-    fixedSpec?.logicalIslandGroups !== undefined
+    officialSpec?.logicalIslandGroups !== undefined
       ? {
           ...profile,
-          logicalIslandGroups: cloneLogicalIslandGroups(fixedSpec.logicalIslandGroups)
+          logicalIslandGroups: cloneLogicalIslandGroups(officialSpec.logicalIslandGroups)
         }
       : profile;
   applyLogicalIslandGroups(scenarioProfile, tiles, vertices);
@@ -2348,8 +2949,8 @@ export function createSeafarersScenarioFeatures(
   const vertexById = new Map(vertices.map((vertex) => [vertex.id, vertex]));
   const homeIslandIds = new Set(selectHomeIslandIds(scenarioProfile, islands));
   const foreignIslands = islands.filter((island) => !homeIslandIds.has(island.id));
-  const explicitSites = fixedSpec?.sites ?? profileOverride?.sites;
-  const explicitMarkers = fixedSpec?.markers ?? profileOverride?.markers;
+  const explicitSites = officialSpec?.sites ?? profileOverride?.sites;
+  const explicitMarkers = officialSpec?.markers ?? profileOverride?.markers;
   if (input.layoutMode === "official_fixed") {
     if (requiresExplicitOfficialSites(input.scenarioId) && !explicitSites) {
       throw new Error(
@@ -2375,6 +2976,15 @@ export function createSeafarersScenarioFeatures(
       );
     }
   }
+  const featureRng =
+    rng ??
+    new SeededRandom(
+      input.layoutMode === "official_fixed"
+        ? `seafarers:features:fixed:${input.scenarioId}:${input.boardSize}:${resolvedPlayerCount}`
+        : `seafarers:features:variable:${input.scenarioId}:${input.boardSize}:${resolvedPlayerCount}:${tiles
+            .map((tile) => `${tile.q}:${tile.r}:${tile.terrain ?? "none"}:${tile.token ?? ""}`)
+            .join("|")}`
+    );
   const sites: BoardSiteView[] = explicitSites
     ? createOfficialScenarioSites(
         {
@@ -2393,7 +3003,8 @@ export function createSeafarersScenarioFeatures(
           ports: [],
           markers: explicitMarkers
         },
-        tileByCoord
+        tileByCoord,
+        featureRng
       )
     : [];
 
@@ -2418,11 +3029,18 @@ export function createSeafarersScenarioFeatures(
   }
 
   scenarioMarkers.push(
-    ...createIslandRewardMarkers(input.scenarioId, foreignIslands, vertexById, tiles, edges)
+    ...createIslandRewardMarkers(
+      input.scenarioId,
+      foreignIslands,
+      vertexById,
+      tiles,
+      edges,
+      scenarioProfile.homeIslandCount
+    )
   );
 
   for (const site of sites) {
-    if (site.type === "village" && site.edgeId) {
+    if ((site.type === "village" && site.edgeId) || site.vertexId === "") {
       continue;
     }
     const vertex = vertexById.get(site.vertexId);
@@ -2619,7 +3237,9 @@ function createWonderSites(
       requirementId: config.requirementId,
       buildCost: { ...config.buildCost },
       progress: 0,
-      claimed: false
+      maxProgress: 4,
+      claimed: false,
+      markerVertexIds: [vertexId]
     } satisfies BoardSiteView;
   });
 }
@@ -2719,7 +3339,8 @@ function createIslandRewardMarkers(
   islands: IslandInfo[],
   verticesById: Map<string, VertexView>,
   tiles: TileView[],
-  edges: EdgeView[]
+  edges: EdgeView[],
+  homeIslandCount: number
 ): ScenarioMarkerView[] {
   type IslandRewardMarker = Extract<ScenarioMarkerView, { type: "island_reward" }>;
   const rewardPoints = getSeafarersIslandRewardPoints(scenarioId);
@@ -2730,14 +3351,14 @@ function createIslandRewardMarkers(
 
   const regions =
     scenarioId === "seafarers.through_the_desert"
-      ? collectThroughTheDesertRegions(tiles, edges, verticesById)
+      ? collectThroughTheDesertRegions(tiles, edges, verticesById).slice(Math.max(0, homeIslandCount))
       : islands.map((island) => ({
           id: island.id,
           vertexIds: island.coastalVertexIds.length > 0 ? island.coastalVertexIds : island.vertexIds
         }));
 
   return regions
-    .map((region, index) => {
+    .map((region, index): IslandRewardMarker | null => {
       const vertexId = pickScenarioMarkerVertex(region.vertexIds, verticesById);
       if (!vertexId) {
         return null;
@@ -2751,15 +3372,19 @@ function createIslandRewardMarkers(
           "base.standard" | "seafarers.cloth_for_catan" | "seafarers.pirate_islands"
         >,
         regionId: region.id,
-        rewardPoints: resolvedRewardPoints
-      } satisfies IslandRewardMarker;
+        rewardPoints: resolvedRewardPoints,
+        claimedByPlayerIds: []
+      };
     })
     .filter((marker): marker is IslandRewardMarker => marker !== null);
 }
 
 function createWonderBlockMarkers(sites: BoardSiteView[]): ScenarioMarkerView[] {
   return sites
-    .filter((site): site is Extract<BoardSiteView, { type: "wonder" }> => site.type === "wonder")
+    .filter(
+      (site): site is Extract<BoardSiteView, { type: "wonder" }> =>
+        site.type === "wonder" && site.vertexId !== ""
+    )
     .map((site, index) => ({
       id: `marker-wonder-block-${index + 1}`,
       type: "wonder_block",
@@ -2770,7 +3395,8 @@ function createWonderBlockMarkers(sites: BoardSiteView[]): ScenarioMarkerView[] 
         site.requirementId === "great_bridge_marker" ||
         site.requirementId === "lighthouse_marker"
           ? "!"
-          : "x"
+          : "x",
+      wonderId: site.wonderId
     }));
 }
 
@@ -2796,7 +3422,7 @@ function collectThroughTheDesertRegions(
   tiles: TileView[],
   edges: EdgeView[],
   verticesById: Map<string, VertexView>
-): Array<{ id: string; vertexIds: string[] }> {
+): Array<{ id: string; tileCount: number; vertexIds: string[] }> {
   const regionTiles = tiles.filter(isThroughTheDesertRegionTile);
   if (regionTiles.length === 0) {
     return [];
@@ -2825,7 +3451,7 @@ function collectThroughTheDesertRegions(
     neighborsByTileId.get(rightId)?.push(leftId);
   }
 
-  const regions: Array<{ id: string; vertexIds: string[] }> = [];
+  const regions: Array<{ id: string; tileCount: number; vertexIds: string[] }> = [];
   const visited = new Set<string>();
   let regionIndex = 0;
 
@@ -2836,6 +3462,7 @@ function collectThroughTheDesertRegions(
 
     regionIndex += 1;
     const regionVertexIds = new Set<string>();
+    let tileCount = 0;
     const queue = [tile.id];
     visited.add(tile.id);
 
@@ -2848,6 +3475,7 @@ function collectThroughTheDesertRegions(
       if (!currentTile) {
         continue;
       }
+      tileCount += 1;
 
       for (const vertexId of currentTile.vertexIds) {
         if (verticesById.has(vertexId)) {
@@ -2866,11 +3494,18 @@ function collectThroughTheDesertRegions(
 
     regions.push({
       id: `through_desert_region_${regionIndex}`,
+      tileCount,
       vertexIds: [...regionVertexIds]
     });
   }
 
-  return regions;
+  // Sort largest-first so slicing past homeIslandCount reliably excludes the main home island.
+  return regions.sort((left, right) => {
+    if (right.tileCount !== left.tileCount) {
+      return right.tileCount - left.tileCount;
+    }
+    return left.id.localeCompare(right.id);
+  });
 }
 
 function isThroughTheDesertRegionTile(tile: TileView): boolean {
@@ -2934,25 +3569,53 @@ export interface SeafarersInitialPlacement {
   shipEdgeId: string;
 }
 
-export function getSeafarersPirateSafeHexCoord(_input: {
+export function getSeafarersPirateSafeHexCoord(input: {
   scenarioId: ScenarioId;
   boardSize: BoardSize;
   playerCount: number;
   layoutMode: LayoutMode;
 }): string | null {
-  return null;
+  if (input.scenarioId !== "seafarers.pirate_islands") {
+    return null;
+  }
+  const spec = getOfficialFixedScenarioSpec(input.scenarioId, input.boardSize, input.playerCount);
+  return spec?.pirateSafeHexCoord ?? null;
 }
 
 export function getSeafarersInitialPlacements(
-  _input: {
+  input: {
     scenarioId: ScenarioId;
     boardSize: BoardSize;
     playerCount: number;
     layoutMode: LayoutMode;
   },
-  _tiles: TileView[],
-  _vertices: VertexView[],
-  _edges: EdgeView[]
+  tiles: TileView[],
+  vertices: VertexView[],
+  edges: EdgeView[]
 ): SeafarersInitialPlacement[] {
-  return [];
+  const spec = getOfficialFixedScenarioSpec(input.scenarioId, input.boardSize, input.playerCount);
+  if (!spec?.initialPlacements || spec.initialPlacements.length === 0) {
+    return [];
+  }
+
+  const tilesByCoord = new Map(tiles.map((tile) => [coordKey(tile.q, tile.r), tile]));
+  const vertexIds = new Set(vertices.map((vertex) => vertex.id));
+  const edgeById = new Map(edges.map((edge) => [edge.id, edge]));
+  const placements: SeafarersInitialPlacement[] = [];
+
+  for (const placementSpec of spec.initialPlacements) {
+    const settlementVertexId = resolveVertexIdFromRef(tilesByCoord, placementSpec.settlementRef);
+    const shipEdgeId = resolveEdgeIdFromRef(tilesByCoord, placementSpec.shipRef);
+    const shipEdge = edgeById.get(shipEdgeId);
+    if (!vertexIds.has(settlementVertexId) || !shipEdge) {
+      continue;
+    }
+    placements.push({
+      color: placementSpec.color,
+      settlementVertexId,
+      shipEdgeId
+    });
+  }
+
+  return placements;
 }

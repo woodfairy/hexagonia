@@ -1,10 +1,10 @@
 {
   "homeIslandCounts": {
-    "base.standard": 0,
+    "base.standard": 1,
     "seafarers.heading_for_new_shores": 1,
     "seafarers.four_islands": 0,
     "seafarers.six_islands": 0,
-    "seafarers.fog_islands": 1,
+    "seafarers.fog_islands": 0,
     "seafarers.through_the_desert": 1,
     "seafarers.forgotten_tribe": 1,
     "seafarers.cloth_for_catan": 2,
@@ -17,195 +17,15 @@
     "seafarers.heading_for_new_shores": 2,
     "seafarers.four_islands": 2,
     "seafarers.six_islands": 2,
-    "seafarers.fog_islands": 2,
+    "seafarers.fog_islands": 0,
     "seafarers.through_the_desert": 2,
-    "seafarers.forgotten_tribe": 1,
+    "seafarers.forgotten_tribe": 0,
     "seafarers.cloth_for_catan": 0,
     "seafarers.pirate_islands": 0,
     "seafarers.wonders_of_catan": 1,
     "seafarers.new_world": 1
   },
-  "fixedScenarioSpecs": {
-    "seafarers.heading_for_new_shores:standard:3": {
-      "layoutCoords": [
-        "1:-3",
-        "2:-3",
-        "3:-3",
-        "-1:-2",
-        "0:-2",
-        "1:-2",
-        "2:-2",
-        "3:-2",
-        "-2:-1",
-        "-1:-1",
-        "0:-1",
-        "1:-1",
-        "2:-1",
-        "3:-1",
-        "-3:0",
-        "-2:0",
-        "-1:0",
-        "0:0",
-        "1:0",
-        "2:0",
-        "3:0",
-        "-3:1",
-        "-2:1",
-        "-1:1",
-        "0:1",
-        "1:1",
-        "2:1",
-        "-3:2",
-        "-2:2",
-        "-1:2",
-        "0:2",
-        "1:2",
-        "2:2",
-        "-1:3",
-        "0:3"
-      ],
-      "logicalIslandGroups": [
-        [
-          "1:-2",
-          "-2:-1",
-          "-1:-1",
-          "0:-1",
-          "1:-1",
-          "2:-1",
-          "-3:0",
-          "-2:0",
-          "-1:0",
-          "0:0",
-          "1:0",
-          "-2:1",
-          "-1:1",
-          "0:1"
-        ],
-        ["3:-1", "3:0"],
-        ["-3:2", "-2:2"],
-        ["0:2", "1:2", "2:1", "2:2"]
-      ],
-      "tiles": {
-        "1:-2": { "terrain": "brick", "token": 8 },
-        "-2:-1": { "terrain": "grain", "token": 6 },
-        "-1:-1": { "terrain": "grain", "token": 11 },
-        "0:-1": { "terrain": "wool", "token": 10 },
-        "1:-1": { "terrain": "wool", "token": 2 },
-        "2:-1": { "terrain": "grain", "token": 4 },
-        "3:-1": { "terrain": "brick", "token": 12, "robber": true },
-        "-3:0": { "terrain": "lumber", "token": 5 },
-        "-2:0": { "terrain": "ore", "token": 3 },
-        "-1:0": { "terrain": "wool", "token": 9 },
-        "0:0": { "terrain": "ore", "token": 5 },
-        "1:0": { "terrain": "wool", "token": 6 },
-        "3:0": { "terrain": "gold", "token": 5 },
-        "-2:1": { "terrain": "brick", "token": 11 },
-        "-1:1": { "terrain": "lumber", "token": 8 },
-        "0:1": { "terrain": "lumber", "token": 10 },
-        "2:1": { "terrain": "wool", "token": 4 },
-        "-3:2": { "terrain": "brick", "token": 10 },
-        "-2:2": { "terrain": "ore", "token": 8 },
-        "0:2": { "terrain": "gold", "token": 4 },
-        "1:2": { "terrain": "grain", "token": 3 },
-        "2:2": { "terrain": "ore", "token": 9 },
-        "0:3": { "terrain": "sea", "token": null, "kind": "sea", "occupant": "pirate" }
-      },
-      "ports": [
-        { "tileCoord": "1:-2", "side": 4, "type": "generic" },
-        { "tileCoord": "1:-2", "side": 5, "type": "ore" },
-        { "tileCoord": "-2:-1", "side": 4, "type": "brick" },
-        { "tileCoord": "2:-1", "side": 5, "type": "grain" },
-        { "tileCoord": "-3:0", "side": 3, "type": "lumber" },
-        { "tileCoord": "-3:0", "side": 2, "type": "generic" },
-        { "tileCoord": "-1:1", "side": 1, "type": "wool" },
-        { "tileCoord": "1:0", "side": 1, "type": "generic" }
-      ]
-    },
-    "seafarers.through_the_desert:standard:3": {
-      "layoutCoords": [
-        "2:-3",
-        "-2:-2",
-        "-1:-2",
-        "0:-2",
-        "1:-2",
-        "2:-2",
-        "-3:-1",
-        "-2:-1",
-        "-1:-1",
-        "0:-1",
-        "1:-1",
-        "2:-1",
-        "3:-1",
-        "4:-1",
-        "-3:0",
-        "-2:0",
-        "-1:0",
-        "0:0",
-        "1:0",
-        "2:0",
-        "3:0",
-        "-2:1",
-        "-1:1",
-        "0:1",
-        "1:1",
-        "2:1",
-        "3:1",
-        "-3:2",
-        "-1:2",
-        "1:2",
-        "-3:3",
-        "-1:3",
-        "1:3",
-        "-5:4",
-        "-4:4",
-        "-3:4",
-        "-2:4",
-        "-1:4",
-        "0:4",
-        "1:4",
-        "2:4"
-      ],
-      "tiles": {
-        "-1:-2": { "terrain": "ore", "token": 10 },
-        "0:-2": { "terrain": "lumber", "token": 11 },
-        "2:-2": { "terrain": "grain", "token": 6 },
-        "-2:-1": { "terrain": "wool", "token": 8 },
-        "-1:-1": { "terrain": "ore", "token": 10 },
-        "0:-1": { "terrain": "brick", "token": 6 },
-        "1:-1": { "terrain": "sea", "token": null, "kind": "sea", "occupant": "pirate" },
-        "2:-1": { "terrain": "desert", "token": null },
-        "3:-1": { "terrain": "lumber", "token": 3 },
-        "4:-1": { "terrain": "gold", "token": 4 },
-        "-3:0": { "terrain": "wool", "token": 4 },
-        "-2:0": { "terrain": "grain", "token": 9 },
-        "-1:0": { "terrain": "grain", "token": 2 },
-        "0:0": { "terrain": "ore", "token": 3 },
-        "1:0": { "terrain": "brick", "token": 5 },
-        "2:0": { "terrain": "desert", "token": null, "robber": true },
-        "3:0": { "terrain": "desert", "token": null },
-        "-2:1": { "terrain": "lumber", "token": 8 },
-        "-1:1": { "terrain": "brick", "token": 9 },
-        "0:1": { "terrain": "lumber", "token": 10 },
-        "1:1": { "terrain": "wool", "token": 6 },
-        "2:1": { "terrain": "lumber", "token": 4 },
-        "-5:4": { "terrain": "ore", "token": 5 },
-        "-4:4": { "terrain": "grain", "token": 9 },
-        "-2:4": { "terrain": "ore", "token": 5 },
-        "0:4": { "terrain": "wool", "token": 11 },
-        "2:4": { "terrain": "ore", "token": 8 }
-      },
-      "ports": [
-        { "tileCoord": "-2:-1", "side": 3, "type": "brick" },
-        { "tileCoord": "-1:-2", "side": 4, "type": "wool" },
-        { "tileCoord": "2:-3", "side": 1, "type": "ore" },
-        { "tileCoord": "0:-1", "side": 1, "type": "grain" },
-        { "tileCoord": "-3:0", "side": 4, "type": "generic" },
-        { "tileCoord": "-2:1", "side": 4, "type": "generic" },
-        { "tileCoord": "0:1", "side": 4, "type": "generic" },
-        { "tileCoord": "2:1", "side": 1, "type": "lumber" }
-      ]
-    }
-  },
+  "fixedScenarioSpecs": {},
   "profileOverrides": {
     "seafarers.heading_for_new_shores:standard:3": {
       "variableRobberPlacement": "token_12"
@@ -213,91 +33,11 @@
     "seafarers.heading_for_new_shores:standard:4": {
       "variableRobberPlacement": "first_desert"
     },
-    "seafarers.heading_for_new_shores:extended:5": {
-      "variableRobberPlacement": "first_desert"
-    },
-    "seafarers.heading_for_new_shores:extended:6": {
-      "variableRobberPlacement": "first_desert"
-    },
-    "seafarers.heading_for_new_shores:standard": {
-      "landOmittedCoords": ["-1:0", "0:1"],
-      "goldCoords": ["2:-2", "1:1"],
-      "desertCoords": [],
-      "initialRobberCoord": "-2:1",
-      "initialPirateCoord": "-1:0",
-      "fixedTokenRules": {
-        "forbidAdjacentRedNumbers": true,
-        "forbidRedNumbersOnGold": false,
-        "forbidLowNumbersOnForestOrPasture": false,
-        "forbiddenNumbersByCoord": {}
-      },
-      "variableTokenRules": {
-        "forbidAdjacentRedNumbers": true,
-        "forbidRedNumbersOnGold": false,
-        "forbidLowNumbersOnForestOrPasture": false,
-        "forbiddenNumbersByCoord": {}
-      }
-    },
     "seafarers.heading_for_new_shores:extended": {
-      "layoutCoords": ["5:-9", "4:-8", "5:-8", "3:-7", "4:-7", "5:-7", "2:-6", "3:-6", "4:-6", "5:-6", "2:-5", "3:-5", "4:-5", "1:-4", "2:-4", "3:-4", "4:-4", "1:-3", "2:-3", "3:-3", "0:-2", "1:-2", "2:-2", "3:-2", "0:-1", "1:-1", "2:-1", "-1:0", "0:0", "1:0", "2:0", "-1:1", "0:1", "1:1", "-2:2", "-1:2", "0:2", "1:2", "-2:3", "-1:3", "0:3", "-3:4", "-2:4", "-1:4", "0:4", "-3:5", "-2:5", "-1:5", "-4:6", "-3:6", "-2:6", "-1:6", "-4:7", "-3:7", "-2:7", "-4:8", "-3:8", "-4:9"],
-      "landCoords": ["4:-8", "5:-8", "3:-7", "5:-7", "-1:6", "-4:8", "-3:8"],
-      "goldCoords": ["2:-6", "5:-6", "-4:6"],
-      "desertCoords": [],
-      "initialRobberCoord": "-3:8",
-      "initialPirateCoord": "5:-9",
-      "portDistribution": ["generic", "generic", "generic", "generic", "generic", "brick", "lumber", "ore", "grain", "wool", "wool"],
-      "explicitPortPlacements": [
-        { "tileCoord": "3:-5", "side": 5 },
-        { "tileCoord": "3:-4", "side": 0 },
-        { "tileCoord": "1:-3", "side": 5 },
-        { "tileCoord": "3:-3", "side": 1 },
-        { "tileCoord": "-1:0", "side": 5 },
-        { "tileCoord": "2:0", "side": 2 },
-        { "tileCoord": "-2:2", "side": 4 },
-        { "tileCoord": "-2:3", "side": 3 },
-        { "tileCoord": "0:3", "side": 2 },
-        { "tileCoord": "-1:4", "side": 3 },
-        { "tileCoord": "-2:5", "side": 4 }
-      ],
-      "fixedTokenRules": {
-        "forbidAdjacentRedNumbers": true,
-        "forbidRedNumbersOnGold": false,
-        "forbidLowNumbersOnForestOrPasture": false,
-        "forbiddenNumbersByCoord": {}
-      },
-      "variableTokenRules": {
-        "forbidAdjacentRedNumbers": true,
-        "forbidRedNumbersOnGold": false,
-        "forbidLowNumbersOnForestOrPasture": false,
-        "forbiddenNumbersByCoord": {}
-      }
+      "variableRobberPlacement": "first_desert"
     },
     "seafarers.four_islands:standard": {
-      "landOmittedCoords": ["-1:0", "0:-1", "0:1", "1:0"],
-      "goldCoords": [],
-      "desertCoords": [],
-      "initialRobberCoord": "1:-2",
-      "initialPirateCoord": "0:-1",
       "variableRobberPlacement": "token_12",
-      "fixedTokenRules": {
-        "forbidAdjacentRedNumbers": true,
-        "forbidRedNumbersOnGold": false,
-        "forbidLowNumbersOnForestOrPasture": true,
-        "forbiddenNumbersByCoord": {}
-      },
-      "variableTokenRules": {
-        "forbidAdjacentRedNumbers": true,
-        "forbidRedNumbersOnGold": false,
-        "forbidLowNumbersOnForestOrPasture": true,
-        "forbiddenNumbersByCoord": {}
-      }
-    },
-    "seafarers.four_islands:extended": {
-      "landOmittedCoords": ["-1:0", "0:-1", "0:0", "0:1", "1:0"],
-      "goldCoords": [],
-      "desertCoords": [],
-      "initialRobberCoord": "1:-1",
-      "initialPirateCoord": "0:-1",
       "fixedTokenRules": {
         "forbidAdjacentRedNumbers": true,
         "forbidRedNumbersOnGold": false,
@@ -312,73 +52,22 @@
       }
     },
     "seafarers.six_islands:extended": {
-      "landOmittedCoords": ["-1:0", "0:-1", "0:0", "0:1", "1:0"],
-      "goldCoords": ["2:-1", "-3:2"],
-      "desertCoords": [],
-      "initialRobberCoord": "1:-1",
-      "initialPirateCoord": "0:-1",
-      "fixedTokenRules": {
-        "forbidAdjacentRedNumbers": true,
-        "forbidRedNumbersOnGold": false,
-        "forbidLowNumbersOnForestOrPasture": true,
-        "forbiddenNumbersByCoord": {}
-      },
-      "variableTokenRules": {
-        "forbidAdjacentRedNumbers": true,
-        "forbidRedNumbersOnGold": false,
-        "forbidLowNumbersOnForestOrPasture": true,
-        "forbiddenNumbersByCoord": {}
-      }
-    },
-    "seafarers.fog_islands:standard": {
-      "landCoords": ["-3:0", "-3:1", "-2:0", "-2:1", "-2:2", "-1:0", "-1:1", "-1:2", "-1:3", "0:-1", "0:1", "0:2", "1:-3", "1:-2", "1:-1"],
-      "fogLandCoords": ["1:0", "1:1", "2:-2"],
-      "fogSeaCoords": ["2:-3"],
-      "goldCoords": ["0:2"],
-      "desertCoords": [],
-      "initialRobberCoord": "-2:1",
-      "initialPirateCoord": "2:-3",
       "variableRobberPlacement": "token_12",
       "fixedTokenRules": {
-        "forbidAdjacentRedNumbers": false,
+        "forbidAdjacentRedNumbers": true,
         "forbidRedNumbersOnGold": false,
-        "forbidLowNumbersOnForestOrPasture": false,
+        "forbidLowNumbersOnForestOrPasture": true,
         "forbiddenNumbersByCoord": {}
       },
       "variableTokenRules": {
-        "forbidAdjacentRedNumbers": false,
+        "forbidAdjacentRedNumbers": true,
         "forbidRedNumbersOnGold": false,
-        "forbidLowNumbersOnForestOrPasture": false,
-        "forbiddenNumbersByCoord": {}
-      }
-    },
-    "seafarers.fog_islands:extended": {
-      "landCoords": ["-3:0", "-3:1", "-2:0", "-2:1", "-2:2", "-1:0", "-1:1", "-1:2", "-1:3", "0:-1", "0:1", "0:2", "1:-3", "1:-2", "1:-1", "-2:3", "0:-2", "0:0", "2:-1"],
-      "fogLandCoords": ["1:0", "1:1", "2:-2", "-3:2"],
-      "fogSeaCoords": ["2:-3", "0:0"],
-      "goldCoords": ["2:-1"],
-      "desertCoords": [],
-      "initialRobberCoord": "-2:2",
-      "initialPirateCoord": "0:0",
-      "fixedTokenRules": {
-        "forbidAdjacentRedNumbers": false,
-        "forbidRedNumbersOnGold": false,
-        "forbidLowNumbersOnForestOrPasture": false,
-        "forbiddenNumbersByCoord": {}
-      },
-      "variableTokenRules": {
-        "forbidAdjacentRedNumbers": false,
-        "forbidRedNumbersOnGold": false,
-        "forbidLowNumbersOnForestOrPasture": false,
+        "forbidLowNumbersOnForestOrPasture": true,
         "forbiddenNumbersByCoord": {}
       }
     },
     "seafarers.through_the_desert:standard": {
-      "landOmittedCoords": ["0:-1"],
-      "goldCoords": ["2:-2"],
-      "desertCoords": ["-1:0", "0:1"],
-      "initialRobberCoord": "-1:0",
-      "initialPirateCoord": "0:-1",
+      "variableRobberPlacement": "first_desert",
       "fixedTokenRules": {
         "forbidAdjacentRedNumbers": true,
         "forbidRedNumbersOnGold": true,
@@ -393,11 +82,7 @@
       }
     },
     "seafarers.through_the_desert:extended": {
-      "landOmittedCoords": ["0:-2", "0:-1"],
-      "goldCoords": ["2:-1", "-3:2"],
-      "desertCoords": ["-1:0", "0:0", "0:1"],
-      "initialRobberCoord": "0:0",
-      "initialPirateCoord": "0:-2",
+      "variableRobberPlacement": "first_desert",
       "fixedTokenRules": {
         "forbidAdjacentRedNumbers": true,
         "forbidRedNumbersOnGold": true,
@@ -412,320 +97,68 @@
       }
     },
     "seafarers.forgotten_tribe:standard": {
-      "landOmittedCoords": ["-1:0", "0:1"],
-      "goldCoords": ["2:-2"],
-      "initialRobberCoord": "-1:1",
-      "initialPirateCoord": "-1:0",
-      "variableRobberPlacement": "first_desert",
-      "markers": [
-        { "type": "forgotten_tribe_vp", "ref": { "tileCoord": "-1:2", "side": 1 } },
-        { "type": "forgotten_tribe_vp", "ref": { "tileCoord": "-1:2", "side": 5 } },
-        { "type": "forgotten_tribe_vp", "ref": { "tileCoord": "-1:3", "side": 0 } },
-        { "type": "forgotten_tribe_vp", "ref": { "tileCoord": "-1:3", "side": 4 } },
-        { "type": "forgotten_tribe_vp", "ref": { "tileCoord": "0:-1", "side": 0 } },
-        { "type": "forgotten_tribe_vp", "ref": { "tileCoord": "0:-1", "side": 4 } },
-        { "type": "forgotten_tribe_vp", "ref": { "tileCoord": "0:1", "side": 0 } },
-        { "type": "forgotten_tribe_vp", "ref": { "tileCoord": "0:1", "side": 1 } },
-        { "type": "forgotten_tribe_development", "ref": { "tileCoord": "0:1", "side": 5 } },
-        { "type": "forgotten_tribe_development", "ref": { "tileCoord": "0:2", "side": 0 } },
-        { "type": "forgotten_tribe_development", "ref": { "tileCoord": "0:2", "side": 1 } },
-        { "type": "forgotten_tribe_development", "ref": { "tileCoord": "1:-3", "side": 1 } },
-        { "type": "forgotten_tribe_port", "ref": { "tileCoord": "1:-3", "side": 2 }, "portType": "generic" },
-        { "type": "forgotten_tribe_port", "ref": { "tileCoord": "1:-2", "side": 1 }, "portType": "brick" },
-        { "type": "forgotten_tribe_port", "ref": { "tileCoord": "1:-2", "side": 3 }, "portType": "lumber" },
-        { "type": "forgotten_tribe_port", "ref": { "tileCoord": "1:-2", "side": 4 }, "portType": "ore" },
-        { "type": "forgotten_tribe_port", "ref": { "tileCoord": "1:-1", "side": 0 }, "portType": "grain" },
-        { "type": "forgotten_tribe_port", "ref": { "tileCoord": "1:-1", "side": 2 }, "portType": "wool" }
-      ],
-      "fixedTokenRules": {
-        "forbidAdjacentRedNumbers": true,
-        "forbidRedNumbersOnGold": false,
-        "forbidLowNumbersOnForestOrPasture": false,
-        "forbiddenNumbersByCoord": {
-          "1:-1": [5, 6, 8, 9],
-          "1:0": [5, 6, 8, 9],
-          "1:1": [5, 6, 8, 9]
-        }
-      },
-      "variableTokenRules": {
-        "forbidAdjacentRedNumbers": true,
-        "forbidRedNumbersOnGold": false,
-        "forbidLowNumbersOnForestOrPasture": false,
-        "forbiddenNumbersByCoord": {
-          "1:-1": [5, 6, 8, 9],
-          "1:0": [5, 6, 8, 9],
-          "1:1": [5, 6, 8, 9]
-        }
-      }
+      "portDistribution": [],
+      "variableRobberPlacement": "first_desert"
     },
     "seafarers.forgotten_tribe:extended": {
-      "landOmittedCoords": ["-1:0", "0:0", "0:1"],
-      "goldCoords": ["2:-1", "-3:2"],
-      "initialRobberCoord": "-1:1",
-      "initialPirateCoord": "0:0",
-      "variableRobberPlacement": "first_desert",
-      "markers": [
-        { "type": "forgotten_tribe_vp", "ref": { "tileCoord": "-1:2", "side": 1 } },
-        { "type": "forgotten_tribe_vp", "ref": { "tileCoord": "-1:2", "side": 5 } },
-        { "type": "forgotten_tribe_vp", "ref": { "tileCoord": "-1:3", "side": 0 } },
-        { "type": "forgotten_tribe_vp", "ref": { "tileCoord": "-1:3", "side": 4 } },
-        { "type": "forgotten_tribe_vp", "ref": { "tileCoord": "0:-1", "side": 0 } },
-        { "type": "forgotten_tribe_vp", "ref": { "tileCoord": "0:1", "side": 0 } },
-        { "type": "forgotten_tribe_vp", "ref": { "tileCoord": "0:1", "side": 1 } },
-        { "type": "forgotten_tribe_vp", "ref": { "tileCoord": "0:1", "side": 5 } },
-        { "type": "forgotten_tribe_vp", "ref": { "tileCoord": "0:2", "side": 0 } },
-        { "type": "forgotten_tribe_vp", "ref": { "tileCoord": "0:2", "side": 1 } },
-        { "type": "forgotten_tribe_development", "ref": { "tileCoord": "1:-3", "side": 1 } },
-        { "type": "forgotten_tribe_development", "ref": { "tileCoord": "1:-2", "side": 1 } },
-        { "type": "forgotten_tribe_development", "ref": { "tileCoord": "1:-2", "side": 4 } },
-        { "type": "forgotten_tribe_development", "ref": { "tileCoord": "1:-1", "side": 3 } },
-        { "type": "forgotten_tribe_development", "ref": { "tileCoord": "1:-1", "side": 4 } },
-        { "type": "forgotten_tribe_development", "ref": { "tileCoord": "1:0", "side": 0 } },
-        { "type": "forgotten_tribe_port", "ref": { "tileCoord": "1:1", "side": 0 }, "portType": "generic" },
-        { "type": "forgotten_tribe_port", "ref": { "tileCoord": "1:1", "side": 1 }, "portType": "generic" },
-        { "type": "forgotten_tribe_port", "ref": { "tileCoord": "1:1", "side": 5 }, "portType": "generic" },
-        { "type": "forgotten_tribe_port", "ref": { "tileCoord": "2:-3", "side": 0 }, "portType": "brick" },
-        { "type": "forgotten_tribe_port", "ref": { "tileCoord": "2:-3", "side": 3 }, "portType": "lumber" },
-        { "type": "forgotten_tribe_port", "ref": { "tileCoord": "2:-3", "side": 4 }, "portType": "ore" },
-        { "type": "forgotten_tribe_port", "ref": { "tileCoord": "2:-3", "side": 5 }, "portType": "grain" },
-        { "type": "forgotten_tribe_port", "ref": { "tileCoord": "2:-2", "side": 0 }, "portType": "wool" }
-      ],
+      "portDistribution": [],
+      "variableRobberPlacement": "first_desert"
+    },
+    "seafarers.cloth_for_catan:standard": {
+      "variableRobberPlacement": "token_12",
       "fixedTokenRules": {
         "forbidAdjacentRedNumbers": true,
-        "forbidRedNumbersOnGold": false,
+        "forbidRedNumbersOnGold": true,
         "forbidLowNumbersOnForestOrPasture": false,
-        "forbiddenNumbersByCoord": {
-          "1:-1": [5, 6, 8, 9],
-          "1:0": [5, 6, 8, 9],
-          "1:1": [5, 6, 8, 9]
-        }
+        "forbiddenNumbersByCoord": {}
       },
       "variableTokenRules": {
         "forbidAdjacentRedNumbers": true,
-        "forbidRedNumbersOnGold": false,
+        "forbidRedNumbersOnGold": true,
         "forbidLowNumbersOnForestOrPasture": false,
-        "forbiddenNumbersByCoord": {
-          "1:-1": [5, 6, 8, 9],
-          "1:0": [5, 6, 8, 9],
-          "1:1": [5, 6, 8, 9]
-        }
+        "forbiddenNumbersByCoord": {}
       }
     },
-    "seafarers.cloth_for_catan:standard": {
-      "layoutCoords": ["4:-7", "3:-6", "4:-6", "2:-5", "3:-5", "4:-5", "1:-4", "2:-4", "3:-4", "4:-4", "1:-3", "2:-3", "3:-3", "0:-2", "1:-2", "2:-2", "3:-2", "0:-1", "1:-1", "2:-1", "-1:0", "0:0", "1:0", "2:0", "-1:1", "0:1", "1:1", "-2:2", "-1:2", "0:2", "1:2", "-2:3", "-1:3", "0:3", "-3:4", "-2:4", "-1:4", "0:4", "-3:5", "-2:5", "-1:5", "-3:6", "-2:6", "-3:7"],
-      "landCoords": ["4:-6", "2:-5", "4:-5", "1:-4", "4:-4", "1:-3", "3:-3", "0:-2", "3:-2", "-1:0", "2:0", "-2:2", "1:2", "-2:3", "0:3", "-3:4", "0:4", "-3:5", "-1:5", "-3:6"],
-      "goldCoords": ["0:0", "1:0"],
-      "desertCoords": ["2:-3", "-1:3"],
-      "initialRobberCoord": "4:-6",
-      "initialPirateCoord": "-3:7",
-      "portDistribution": ["generic", "generic", "generic", "generic", "brick", "lumber", "ore", "grain", "wool"],
-      "explicitPortPlacements": [
-        { "tileCoord": "2:-5", "side": 0 },
-        { "tileCoord": "4:-5", "side": 0 },
-        { "tileCoord": "4:-4", "side": 2 },
-        { "tileCoord": "0:-2", "side": 5 },
-        { "tileCoord": "-2:2", "side": 4 },
-        { "tileCoord": "1:2", "side": 1 },
-        { "tileCoord": "-3:5", "side": 4 },
-        { "tileCoord": "-1:5", "side": 3 },
-        { "tileCoord": "-3:6", "side": 3 }
-      ],
-      "variableRobberPlacement": "token_12",
-      "sites": [
-        { "type": "village", "edgeRef": { "tileCoord": "2:-3", "side": 1 }, "numberToken": 9 },
-        { "type": "village", "edgeRef": { "tileCoord": "2:-3", "side": 5 }, "numberToken": 10 },
-        { "type": "village", "edgeRef": { "tileCoord": "0:0", "side": 1 }, "numberToken": 3 },
-        { "type": "village", "edgeRef": { "tileCoord": "0:0", "side": 5 }, "numberToken": 6 },
-        { "type": "village", "edgeRef": { "tileCoord": "1:0", "side": 1 }, "numberToken": 8 },
-        { "type": "village", "edgeRef": { "tileCoord": "1:0", "side": 5 }, "numberToken": 11 },
-        { "type": "village", "edgeRef": { "tileCoord": "-1:3", "side": 1 }, "numberToken": 5 },
-        { "type": "village", "edgeRef": { "tileCoord": "-1:3", "side": 5 }, "numberToken": 4 }
-      ]
-    },
     "seafarers.cloth_for_catan:extended": {
-      "layoutCoords": ["5:-9", "4:-8", "5:-8", "3:-7", "4:-7", "5:-7", "2:-6", "3:-6", "4:-6", "5:-6", "2:-5", "3:-5", "4:-5", "1:-4", "2:-4", "3:-4", "4:-4", "1:-3", "2:-3", "3:-3", "0:-2", "1:-2", "2:-2", "3:-2", "0:-1", "1:-1", "2:-1", "-1:0", "0:0", "1:0", "2:0", "-1:1", "0:1", "1:1", "-2:2", "-1:2", "0:2", "1:2", "-2:3", "-1:3", "0:3", "-3:4", "-2:4", "-1:4", "0:4", "-3:5", "-2:5", "-1:5", "-4:6", "-3:6", "-2:6", "-1:6", "-4:7", "-3:7", "-2:7", "-4:8", "-3:8", "-4:9"],
-      "landCoords": ["4:-8", "5:-8", "3:-7", "5:-7", "2:-6", "5:-6", "2:-5", "4:-5", "1:-4", "4:-4", "0:-2", "3:-2", "-1:0", "2:0", "-2:2", "1:2", "-3:4", "0:4", "-3:5", "-1:5", "-4:6", "-1:6", "-4:7", "-2:7", "-4:8", "-3:8"],
-      "goldCoords": ["3:-5", "-2:5"],
-      "desertCoords": ["1:-2", "2:-2", "-1:2", "0:2"],
-      "initialRobberCoord": "5:-8",
-      "initialPirateCoord": "-4:9",
-      "portDistribution": ["generic", "generic", "generic", "generic", "generic", "brick", "lumber", "ore", "grain", "wool", "wool"],
-      "explicitPortPlacements": [
-        { "tileCoord": "3:-7", "side": 0 },
-        { "tileCoord": "5:-7", "side": 0 },
-        { "tileCoord": "5:-6", "side": 2 },
-        { "tileCoord": "1:-4", "side": 5 },
-        { "tileCoord": "0:-2", "side": 4 },
-        { "tileCoord": "2:0", "side": 1 },
-        { "tileCoord": "-3:4", "side": 4 },
-        { "tileCoord": "0:4", "side": 1 },
-        { "tileCoord": "-4:7", "side": 4 },
-        { "tileCoord": "-2:7", "side": 3 },
-        { "tileCoord": "-4:8", "side": 3 }
-      ],
       "variableRobberPlacement": "token_12",
-      "sites": [
-        { "type": "village", "edgeRef": { "tileCoord": "3:-5", "side": 1 }, "numberToken": 9 },
-        { "type": "village", "edgeRef": { "tileCoord": "3:-5", "side": 5 }, "numberToken": 4 },
-        { "type": "village", "edgeRef": { "tileCoord": "1:-2", "side": 1 }, "numberToken": 12 },
-        { "type": "village", "edgeRef": { "tileCoord": "1:-2", "side": 5 }, "numberToken": 6 },
-        { "type": "village", "edgeRef": { "tileCoord": "2:-2", "side": 1 }, "numberToken": 5 },
-        { "type": "village", "edgeRef": { "tileCoord": "2:-2", "side": 5 }, "numberToken": 2 },
-        { "type": "village", "edgeRef": { "tileCoord": "-1:2", "side": 1 }, "numberToken": 10 },
-        { "type": "village", "edgeRef": { "tileCoord": "-1:2", "side": 5 }, "numberToken": 9 },
-        { "type": "village", "edgeRef": { "tileCoord": "0:2", "side": 1 }, "numberToken": 8 },
-        { "type": "village", "edgeRef": { "tileCoord": "0:2", "side": 5 }, "numberToken": 10 },
-        { "type": "village", "edgeRef": { "tileCoord": "-2:5", "side": 1 }, "numberToken": 5 },
-        { "type": "village", "edgeRef": { "tileCoord": "-2:5", "side": 5 }, "numberToken": 4 }
-      ]
-    },
-    "seafarers.pirate_islands:standard": {
-      "landOmittedCoords": ["-1:0", "0:-1", "0:1"],
-      "goldCoords": ["2:-2"],
-      "desertCoords": [],
-      "initialRobberCoord": null,
-      "initialPirateCoord": "0:-1",
-      "pirateFleetPath": ["0:-1", "0:1", "-1:0"]
-    },
-    "seafarers.pirate_islands:extended": {
-      "landOmittedCoords": ["-1:0", "0:-2", "0:-1", "0:0", "0:1"],
-      "goldCoords": ["2:-1", "-3:2"],
-      "desertCoords": [],
-      "initialRobberCoord": null,
-      "initialPirateCoord": "0:-2",
-      "pirateFleetPath": ["0:-2", "0:-1", "0:0", "0:1", "-1:0"]
-    },
-    "seafarers.pirate_islands:standard:3": {
-      "sites": [
-        { "type": "landing", "ref": { "tileCoord": "-2:0", "corner": 0 } },
-        { "type": "landing", "ref": { "tileCoord": "-2:1", "corner": 0 } },
-        { "type": "landing", "ref": { "tileCoord": "-1:2", "corner": 0 } },
-        { "type": "fortress", "ref": { "tileCoord": "-2:0", "corner": 0 }, "pirateLairCount": 3 },
-        { "type": "fortress", "ref": { "tileCoord": "-2:1", "corner": 0 }, "pirateLairCount": 3 },
-        { "type": "fortress", "ref": { "tileCoord": "-1:2", "corner": 0 }, "pirateLairCount": 3 }
-      ]
-    },
-    "seafarers.pirate_islands:standard:4": {
-      "sites": [
-        { "type": "landing", "ref": { "tileCoord": "-2:0", "corner": 0 } },
-        { "type": "landing", "ref": { "tileCoord": "-2:1", "corner": 0 } },
-        { "type": "landing", "ref": { "tileCoord": "-1:2", "corner": 0 } },
-        { "type": "landing", "ref": { "tileCoord": "-1:3", "corner": 0 } },
-        { "type": "fortress", "ref": { "tileCoord": "-2:0", "corner": 0 }, "pirateLairCount": 3 },
-        { "type": "fortress", "ref": { "tileCoord": "-2:1", "corner": 0 }, "pirateLairCount": 3 },
-        { "type": "fortress", "ref": { "tileCoord": "-1:2", "corner": 0 }, "pirateLairCount": 3 },
-        { "type": "fortress", "ref": { "tileCoord": "-1:3", "corner": 0 }, "pirateLairCount": 3 }
-      ]
-    },
-    "seafarers.pirate_islands:extended:5": {
-      "sites": [
-        { "type": "landing", "ref": { "tileCoord": "-2:0", "corner": 0 } },
-        { "type": "landing", "ref": { "tileCoord": "-3:0", "corner": 0 } },
-        { "type": "landing", "ref": { "tileCoord": "-2:1", "corner": 0 } },
-        { "type": "landing", "ref": { "tileCoord": "-3:1", "corner": 2 } },
-        { "type": "landing", "ref": { "tileCoord": "-1:1", "corner": 0 } },
-        { "type": "fortress", "ref": { "tileCoord": "-2:0", "corner": 0 }, "pirateLairCount": 3 },
-        { "type": "fortress", "ref": { "tileCoord": "-3:0", "corner": 0 }, "pirateLairCount": 3 },
-        { "type": "fortress", "ref": { "tileCoord": "-2:1", "corner": 0 }, "pirateLairCount": 3 },
-        { "type": "fortress", "ref": { "tileCoord": "-3:1", "corner": 2 }, "pirateLairCount": 3 },
-        { "type": "fortress", "ref": { "tileCoord": "-1:1", "corner": 0 }, "pirateLairCount": 3 }
-      ]
-    },
-    "seafarers.pirate_islands:extended:6": {
-      "sites": [
-        { "type": "landing", "ref": { "tileCoord": "-2:0", "corner": 0 } },
-        { "type": "landing", "ref": { "tileCoord": "-3:0", "corner": 0 } },
-        { "type": "landing", "ref": { "tileCoord": "-2:1", "corner": 0 } },
-        { "type": "landing", "ref": { "tileCoord": "-3:1", "corner": 2 } },
-        { "type": "landing", "ref": { "tileCoord": "-1:1", "corner": 0 } },
-        { "type": "landing", "ref": { "tileCoord": "-2:2", "corner": 0 } },
-        { "type": "fortress", "ref": { "tileCoord": "-2:0", "corner": 0 }, "pirateLairCount": 3 },
-        { "type": "fortress", "ref": { "tileCoord": "-3:0", "corner": 0 }, "pirateLairCount": 3 },
-        { "type": "fortress", "ref": { "tileCoord": "-2:1", "corner": 0 }, "pirateLairCount": 3 },
-        { "type": "fortress", "ref": { "tileCoord": "-3:1", "corner": 2 }, "pirateLairCount": 3 },
-        { "type": "fortress", "ref": { "tileCoord": "-1:1", "corner": 0 }, "pirateLairCount": 3 },
-        { "type": "fortress", "ref": { "tileCoord": "-2:2", "corner": 0 }, "pirateLairCount": 3 }
-      ]
+      "fixedTokenRules": {
+        "forbidAdjacentRedNumbers": true,
+        "forbidRedNumbersOnGold": true,
+        "forbidLowNumbersOnForestOrPasture": false,
+        "forbiddenNumbersByCoord": {}
+      },
+      "variableTokenRules": {
+        "forbidAdjacentRedNumbers": true,
+        "forbidRedNumbersOnGold": true,
+        "forbidLowNumbersOnForestOrPasture": false,
+        "forbiddenNumbersByCoord": {}
+      }
     },
     "seafarers.wonders_of_catan:standard": {
-      "layoutCoords": ["4:-8", "3:-7", "4:-7", "2:-6", "3:-6", "4:-6", "1:-5", "2:-5", "3:-5", "4:-5", "1:-4", "2:-4", "3:-4", "0:-3", "1:-3", "2:-3", "3:-3", "0:-2", "1:-2", "2:-2", "-1:-1", "0:-1", "1:-1", "2:-1", "-1:0", "0:0", "1:0", "-2:1", "-1:1", "0:1", "1:1", "-2:2", "-1:2", "0:2", "-3:3", "-2:3", "-1:3", "0:3", "-3:4", "-2:4", "-1:4", "-4:5", "-3:5", "-2:5", "-1:5", "-4:6", "-3:6", "-2:6", "-4:7", "-3:7", "-4:8"],
-      "landCoords": ["3:-7", "4:-7", "3:-6", "1:-5", "2:-5", "3:-5", "1:-4", "2:-4", "2:-3", "3:-3", "1:-2", "-1:-1", "1:-1", "-1:0", "0:0", "1:0", "-2:1", "-1:1", "0:1", "1:1", "-2:2", "-1:2", "-1:3", "-4:5", "-4:6"],
-      "goldCoords": ["4:-5", "-4:7"],
-      "desertCoords": ["-2:4", "-1:4", "-2:5"],
-      "initialRobberCoord": null,
-      "initialPirateCoord": null,
-      "portDistribution": ["generic", "generic", "generic", "generic", "brick", "lumber", "ore", "grain", "wool"],
-      "explicitPortPlacements": [
-        { "tileCoord": "3:-6", "side": 0 },
-        { "tileCoord": "3:-5", "side": 1 },
-        { "tileCoord": "1:-4", "side": 0 },
-        { "tileCoord": "2:-4", "side": 4 },
-        { "tileCoord": "-1:-1", "side": 4 },
-        { "tileCoord": "1:-1", "side": 1 },
-        { "tileCoord": "0:1", "side": 2 },
-        { "tileCoord": "-2:2", "side": 2 },
-        { "tileCoord": "-2:2", "side": 4 }
-      ],
-      "variableRobberPlacement": "first_desert",
-      "sites": [
-        { "type": "wonder", "ref": { "tileCoord": "1:1", "corner": 0 }, "wonderId": "great_wall" },
-        { "type": "wonder", "ref": { "tileCoord": "1:0", "corner": 0 }, "wonderId": "great_bridge" },
-        { "type": "wonder", "ref": { "tileCoord": "2:-2", "corner": 0 }, "wonderId": "grand_monument" },
-        { "type": "wonder", "ref": { "tileCoord": "2:-3", "corner": 0 }, "wonderId": "grand_theater" },
-        { "type": "wonder", "ref": { "tileCoord": "-1:3", "corner": 0 }, "wonderId": "grand_castle" }
-      ],
-      "markers": [
-        { "type": "wonder_block", "ref": { "tileCoord": "1:1", "corner": 0 }, "marker": "!" },
-        { "type": "wonder_block", "ref": { "tileCoord": "1:0", "corner": 0 }, "marker": "!" },
-        { "type": "wonder_block", "ref": { "tileCoord": "2:-2", "corner": 0 }, "marker": "x" },
-        { "type": "wonder_block", "ref": { "tileCoord": "2:-3", "corner": 0 }, "marker": "x" },
-        { "type": "wonder_block", "ref": { "tileCoord": "-1:3", "corner": 0 }, "marker": "x" }
-      ]
+      "variableRobberPlacement": "first_desert"
     },
     "seafarers.wonders_of_catan:extended": {
-      "layoutCoords": ["5:-10", "4:-9", "5:-9", "3:-8", "4:-8", "5:-8", "2:-7", "3:-7", "4:-7", "5:-7", "2:-6", "3:-6", "4:-6", "1:-5", "2:-5", "3:-5", "4:-5", "1:-4", "2:-4", "3:-4", "0:-3", "1:-3", "2:-3", "3:-3", "0:-2", "1:-2", "2:-2", "-1:-1", "0:-1", "1:-1", "2:-1", "-1:0", "0:0", "1:0", "-2:1", "-1:1", "0:1", "1:1", "-2:2", "-1:2", "0:2", "-3:3", "-2:3", "-1:3", "0:3", "-3:4", "-2:4", "-1:4", "-4:5", "-3:5", "-2:5", "-1:5", "-4:6", "-3:6", "-2:6", "-5:7", "-4:7", "-3:7", "-2:7", "-5:8", "-4:8", "-3:8", "-5:9", "-4:9", "-5:10"],
-      "landCoords": ["4:-7", "3:-6", "1:-5", "2:-5", "3:-5", "1:-4", "2:-4", "3:-4", "0:-3", "1:-3", "2:-3", "3:-3", "0:-2", "1:-2", "1:-1", "0:0", "1:0", "-2:1", "-1:1", "0:1", "1:1", "-2:2", "-1:2", "-3:3", "-2:3", "-1:3", "-3:4", "-2:4", "-3:5", "-2:5", "-3:6", "-5:8"],
-      "goldCoords": ["3:-8", "5:-7", "-5:7"],
-      "desertCoords": ["-2:6", "-3:7", "-4:8", "-3:8"],
-      "initialRobberCoord": null,
-      "initialPirateCoord": null,
-      "portDistribution": ["generic", "generic", "generic", "generic", "generic", "brick", "lumber", "ore", "grain", "wool", "wool"],
-      "explicitPortPlacements": [
-        { "tileCoord": "4:-7", "side": 0 },
-        { "tileCoord": "1:-5", "side": 4 },
-        { "tileCoord": "2:-5", "side": 0 },
-        { "tileCoord": "3:-5", "side": 1 },
-        { "tileCoord": "1:-4", "side": 0 },
-        { "tileCoord": "2:-3", "side": 2 },
-        { "tileCoord": "1:-2", "side": 4 },
-        { "tileCoord": "-2:1", "side": 4 },
-        { "tileCoord": "0:1", "side": 2 },
-        { "tileCoord": "-3:4", "side": 4 },
-        { "tileCoord": "-3:5", "side": 4 }
-      ],
-      "variableRobberPlacement": "first_desert",
-      "sites": [
-        { "type": "wonder", "ref": { "tileCoord": "2:-2", "corner": 0 }, "wonderId": "great_wall" },
-        { "type": "wonder", "ref": { "tileCoord": "2:-3", "corner": 0 }, "wonderId": "great_bridge" },
-        { "type": "wonder", "ref": { "tileCoord": "2:-1", "corner": 0 }, "wonderId": "grand_monument" },
-        { "type": "wonder", "ref": { "tileCoord": "1:0", "corner": 0 }, "wonderId": "grand_theater" },
-        { "type": "wonder", "ref": { "tileCoord": "1:1", "corner": 0 }, "wonderId": "grand_castle" },
-        { "type": "wonder", "ref": { "tileCoord": "0:2", "corner": 0 }, "wonderId": "lighthouse" },
-        { "type": "wonder", "ref": { "tileCoord": "-1:3", "corner": 0 }, "wonderId": "great_library" }
-      ],
-      "markers": [
-        { "type": "wonder_block", "ref": { "tileCoord": "2:-2", "corner": 0 }, "marker": "!" },
-        { "type": "wonder_block", "ref": { "tileCoord": "2:-3", "corner": 0 }, "marker": "!" },
-        { "type": "wonder_block", "ref": { "tileCoord": "2:-1", "corner": 0 }, "marker": "x" },
-        { "type": "wonder_block", "ref": { "tileCoord": "1:0", "corner": 0 }, "marker": "x" },
-        { "type": "wonder_block", "ref": { "tileCoord": "1:1", "corner": 0 }, "marker": "x" },
-        { "type": "wonder_block", "ref": { "tileCoord": "0:2", "corner": 0 }, "marker": "!" },
-        { "type": "wonder_block", "ref": { "tileCoord": "-1:3", "corner": 0 }, "marker": "x" }
-      ]
+      "variableRobberPlacement": "first_desert"
     },
     "seafarers.new_world:standard": {
-      "layoutCoords": ["0:-4", "1:-4", "-1:-3", "0:-3", "1:-3", "2:-3", "3:-3", "-2:-2", "-1:-2", "0:-2", "1:-2", "2:-2", "3:-2", "-3:-1", "-2:-1", "-1:-1", "0:-1", "1:-1", "2:-1", "3:-1", "-3:0", "-2:0", "-1:0", "0:0", "1:0", "2:0", "3:0", "-3:1", "-2:1", "-1:1", "0:1", "1:1", "2:1", "-2:2", "-1:2", "0:2", "1:2", "2:2", "-1:3", "0:3", "1:3", "2:3"],
-      "landCoords": ["0:-4", "1:-4", "-1:-3", "0:-3", "1:-3", "2:-3", "3:-3", "-2:-2", "-1:-2", "0:-2", "1:-2", "2:-2", "3:-2", "-3:-1", "-2:-1", "-1:-1", "0:-1", "1:-1", "2:-1", "3:-1", "-3:0", "-2:0", "-1:0", "0:0", "1:0", "2:0", "3:0", "-3:1", "-2:1", "-1:1", "0:1", "1:1", "2:1", "-2:2", "-1:2", "0:2", "1:2", "2:2", "-1:3", "0:3", "1:3", "2:3"],
+      "layoutCoords": [
+        "-1:-3", "0:-3", "1:-3", "2:-3", "3:-3",
+        "-2:-2", "-1:-2", "0:-2", "1:-2", "2:-2", "3:-2",
+        "-3:-1", "-2:-1", "-1:-1", "0:-1", "1:-1", "2:-1", "3:-1",
+        "-3:0", "-2:0", "-1:0", "0:0", "1:0", "2:0",
+        "-4:1", "-3:1", "-2:1", "-1:1", "0:1", "1:1", "2:1",
+        "-4:2", "-3:2", "-2:2", "-1:2", "0:2", "1:2",
+        "-4:3", "-3:3", "-2:3", "-1:3", "0:3"
+      ],
+      "landCoords": [
+        "-1:-3", "0:-3", "1:-3", "2:-3", "3:-3",
+        "-2:-2", "-1:-2", "0:-2", "1:-2", "2:-2", "3:-2",
+        "-3:-1", "-2:-1", "-1:-1", "0:-1", "1:-1", "2:-1", "3:-1",
+        "-3:0", "-2:0", "-1:0", "0:0", "1:0", "2:0",
+        "-4:1", "-3:1", "-2:1", "-1:1", "0:1", "1:1", "2:1",
+        "-4:2", "-3:2", "-2:2", "-1:2", "0:2", "1:2",
+        "-4:3", "-3:3", "-2:3", "-1:3", "0:3"
+      ],
       "fogLandCoords": [],
       "fogSeaCoords": [],
       "goldCoords": [],
@@ -748,8 +181,24 @@
       }
     },
     "seafarers.new_world:extended": {
-      "layoutCoords": ["-1:-4", "0:-4", "1:-4", "-2:-3", "-1:-3", "0:-3", "1:-3", "2:-3", "-3:-2", "-2:-2", "-1:-2", "0:-2", "1:-2", "2:-2", "3:-2", "-4:-1", "-3:-1", "-2:-1", "-1:-1", "0:-1", "1:-1", "2:-1", "3:-1", "-4:0", "-3:0", "-2:0", "-1:0", "0:0", "1:0", "2:0", "3:0", "-4:1", "-3:1", "-2:1", "-1:1", "0:1", "1:1", "2:1", "-3:2", "-2:2", "-1:2", "0:2", "1:2", "2:2", "-2:3", "-1:3", "0:3", "1:3"],
-      "landCoords": ["-1:-4", "0:-4", "1:-4", "-2:-3", "-1:-3", "0:-3", "1:-3", "2:-3", "-3:-2", "-2:-2", "-1:-2", "0:-2", "1:-2", "2:-2", "3:-2", "-4:-1", "-3:-1", "-2:-1", "-1:-1", "0:-1", "1:-1", "2:-1", "3:-1", "-4:0", "-3:0", "-2:0", "-1:0", "0:0", "1:0", "2:0", "3:0", "-4:1", "-3:1", "-2:1", "-1:1", "0:1", "1:1", "2:1", "-3:2", "-2:2", "-1:2", "0:2", "1:2", "2:2", "-2:3", "-1:3", "0:3", "1:3"],
+      "layoutCoords": [
+        "-2:-3", "-1:-3", "0:-3", "1:-3", "2:-3", "3:-3", "4:-3", "5:-3",
+        "-3:-2", "-2:-2", "-1:-2", "0:-2", "1:-2", "2:-2", "3:-2", "4:-2", "5:-2",
+        "-4:-1", "-3:-1", "-2:-1", "-1:-1", "0:-1", "1:-1", "2:-1", "3:-1", "4:-1", "5:-1",
+        "-4:0", "-3:0", "-2:0", "-1:0", "0:0", "1:0", "2:0", "3:0", "4:0",
+        "-5:1", "-4:1", "-3:1", "-2:1", "-1:1", "0:1", "1:1", "2:1", "3:1", "4:1",
+        "-5:2", "-4:2", "-3:2", "-2:2", "-1:2", "0:2", "1:2", "2:2", "3:2",
+        "-5:3", "-4:3", "-3:3", "-2:3", "-1:3", "0:3", "1:3", "2:3"
+      ],
+      "landCoords": [
+        "-2:-3", "-1:-3", "0:-3", "1:-3", "2:-3", "3:-3", "4:-3", "5:-3",
+        "-3:-2", "-2:-2", "-1:-2", "0:-2", "1:-2", "2:-2", "3:-2", "4:-2", "5:-2",
+        "-4:-1", "-3:-1", "-2:-1", "-1:-1", "0:-1", "1:-1", "2:-1", "3:-1", "4:-1", "5:-1",
+        "-4:0", "-3:0", "-2:0", "-1:0", "0:0", "1:0", "2:0", "3:0", "4:0",
+        "-5:1", "-4:1", "-3:1", "-2:1", "-1:1", "0:1", "1:1", "2:1", "3:1", "4:1",
+        "-5:2", "-4:2", "-3:2", "-2:2", "-1:2", "0:2", "1:2", "2:2", "3:2",
+        "-5:3", "-4:3", "-3:3", "-2:3", "-1:3", "0:3", "1:3", "2:3"
+      ],
       "fogLandCoords": [],
       "fogSeaCoords": [],
       "goldCoords": [],

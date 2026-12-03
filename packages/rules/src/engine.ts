@@ -20,6 +20,7 @@ import type {
   Resource,
   ResourceMap,
   RoomDetails,
+  ScenarioMarkerView,
   ScenarioSetupStage,
   StartingPlayerRollRound,
   StartingPlayerRollResult,
@@ -42,6 +43,7 @@ import {
   hasResources,
   isEmptyResourceMap,
   isFriendlyRobberEnabled,
+  isNewWorldScenarioSetupEnabled,
   isValidResourceMap,
   subtractResources,
   totalResources
@@ -63,8 +65,10 @@ import {
   finalizeSeafarersBoard,
   getFogIslandsOriginalSetup,
   getSeafarersHomeIslandCount,
+  getSeafarersInitialPlacements,
   getSeafarersIslandRewardPoints,
-  getSeafarersPirateFleetPathCoords
+  getSeafarersPirateFleetPathCoords,
+  getSeafarersPirateSafeHexCoord
 } from "./seafarersBoard.js";
 import { CURRENT_MATCH_SCHEMA_VERSION } from "./schema.js";
 
@@ -100,6 +104,7 @@ interface InternalPlayer {
   homeIslandIds: string[];
   homeRegionIds: string[];
   rewardedRegionIds: string[];
+  claimedVillageIds: string[];
 }
 
 interface InternalTradeOffer {
@@ -261,10 +266,6 @@ export interface MatchPlayerInput {
 const RESOURCE_BANK_START_BY_BOARD_SIZE: Record<GameConfig["boardSize"], number> = {
   standard: 19,
   extended: 24
-};
-const CLOTH_TOKEN_TOTAL_BY_BOARD_SIZE: Record<GameConfig["boardSize"], number> = {
-  standard: 50,
-  extended: 70
 };
 const BEGINNER_PLAYER_COLORS: Record<3 | 4, PlayerColor[]> = {
   3: ["red", "blue", "orange"],
@@ -595,10 +596,21 @@ function assignOfficialNewWorldPorts(state: GameState, rng: SeededRandom): void 
 
 function applyOfficialNewWorldSetup(state: GameState): void {
   const rng = new SeededRandom(`${state.seed}:official-new-world`);
-  prepareOfficialNewWorldTileLayout(state, rng);
-  assignOfficialNewWorldTokens(state, rng);
-  assignOfficialNewWorldPorts(state, rng);
-  initializeNewWorldBoardAfterScenarioSetup(state);
+  let lastError: unknown = null;
+  for (let layoutAttempt = 0; layoutAttempt < 32; layoutAttempt += 1) {
+    try {
+      prepareOfficialNewWorldTileLayout(state, rng);
+      assignOfficialNewWorldTokens(state, rng);
+      assignOfficialNewWorldPorts(state, rng);
+      initializeNewWorldBoardAfterScenarioSetup(state);
+      return;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError instanceof Error
+    ? lastError
+    : new Error("Unable to generate official New World layout.");
 }
 
 export class GameRuleError extends Error {
@@ -705,7 +717,8 @@ export function createMatchState(input: {
       wonderProgress: 0,
       homeIslandIds: [],
       homeRegionIds: [],
-      rewardedRegionIds: []
+      rewardedRegionIds: [],
+      claimedVillageIds: []
     }));
 
   const state: GameState = {
@@ -759,7 +772,15 @@ export function createMatchState(input: {
     state.scenarioState = {
       type: "new_world"
     };
-    applyOfficialNewWorldSetup(state);
+    if (isNewWorldScenarioSetupEnabled(input.gameConfig)) {
+      state.phase = "scenario_setup";
+      state.previousPhase = null;
+      state.setupState = null;
+      state.scenarioSetupState = createNewWorldScenarioSetupState(state);
+      prepareNewWorldScenarioSetupBoard(state);
+    } else {
+      applyOfficialNewWorldSetup(state);
+    }
   }
 
   applyScenarioSetup(state);
@@ -838,6 +859,12 @@ function applyScenarioSetup(state: GameState): void {
     finalizeSeafarersBoard(state.board.tiles, state.board.vertices, state.board.edges);
     state.board.scenarioMarkers = [];
     updatePirateBlocks(state);
+    return;
+  }
+  if (state.gameConfig.scenarioId === "seafarers.forgotten_tribe") {
+    state.board.scenarioMarkers = (state.board.scenarioMarkers ?? []).filter(
+      (marker) => marker.type !== "island_reward"
+    );
     return;
   }
   if (state.gameConfig.scenarioId === "seafarers.pirate_islands") {
@@ -930,26 +957,19 @@ function applyPirateIslandsScenarioSetup(state: GameState): void {
 
   state.scenarioState = createPirateIslandsScenarioState(state);
 
+  const orderedPlayers = [...state.players].sort((left, right) => left.seatIndex - right.seatIndex);
+
   if (state.board.sites) {
-    const orderedPlayers = [...state.players].sort((left, right) => left.seatIndex - right.seatIndex);
-    const fortressSites = state.board.sites
-      .filter(
-        (
-          site
-        ): site is Extract<NonNullable<GeneratedBoard["sites"]>[number], { type: "fortress" }> => site.type === "fortress"
-      )
-      .sort((left, right) =>
-        compareVerticesForScenarioSetup(getVertex(state, left.vertexId), getVertex(state, right.vertexId))
-      );
-    const landingSites = state.board.sites
-      .filter(
-        (
-          site
-        ): site is Extract<NonNullable<GeneratedBoard["sites"]>[number], { type: "landing" }> => site.type === "landing"
-      )
-      .sort((left, right) =>
-        compareVerticesForScenarioSetup(getVertex(state, left.vertexId), getVertex(state, right.vertexId))
-      );
+    const fortressSites = state.board.sites.filter(
+      (
+        site
+      ): site is Extract<NonNullable<GeneratedBoard["sites"]>[number], { type: "fortress" }> => site.type === "fortress"
+    );
+    const landingSites = state.board.sites.filter(
+      (
+        site
+      ): site is Extract<NonNullable<GeneratedBoard["sites"]>[number], { type: "landing" }> => site.type === "landing"
+    );
 
     const retainedSiteIds = new Set<string>();
     for (const site of state.board.sites) {
@@ -958,19 +978,72 @@ function applyPirateIslandsScenarioSetup(state: GameState): void {
       }
     }
 
-    fortressSites.slice(0, orderedPlayers.length).forEach((site, index) => {
-      site.fortressColor = orderedPlayers[index]?.color ?? null;
-      retainedSiteIds.add(site.id);
-    });
-    landingSites.slice(0, orderedPlayers.length).forEach((site, index) => {
-      site.beachheadColor = orderedPlayers[index]?.color ?? null;
-      retainedSiteIds.add(site.id);
-    });
+    const usedFortressIds = new Set<string>();
+    const assignedFortressPlayerIds = new Set<string>();
+    for (const player of orderedPlayers) {
+      const exact = fortressSites.find(
+        (site) => !usedFortressIds.has(site.id) && site.fortressColor === player.color
+      );
+      if (exact) {
+        usedFortressIds.add(exact.id);
+        assignedFortressPlayerIds.add(player.id);
+        retainedSiteIds.add(exact.id);
+      }
+    }
+    const remainingFortresses = fortressSites
+      .filter((site) => !usedFortressIds.has(site.id))
+      .sort((left, right) =>
+        compareVerticesForScenarioSetup(getVertex(state, left.vertexId), getVertex(state, right.vertexId))
+      );
+    for (const player of orderedPlayers) {
+      if (assignedFortressPlayerIds.has(player.id)) {
+        continue;
+      }
+      const fallback = remainingFortresses.shift();
+      if (!fallback) {
+        break;
+      }
+      fallback.fortressColor = player.color;
+      usedFortressIds.add(fallback.id);
+      assignedFortressPlayerIds.add(player.id);
+      retainedSiteIds.add(fallback.id);
+    }
+
+    const usedLandingIds = new Set<string>();
+    const assignedLandingPlayerIds = new Set<string>();
+    for (const player of orderedPlayers) {
+      const exact = landingSites.find(
+        (site) => !usedLandingIds.has(site.id) && site.beachheadColor === player.color
+      );
+      if (exact) {
+        usedLandingIds.add(exact.id);
+        assignedLandingPlayerIds.add(player.id);
+        retainedSiteIds.add(exact.id);
+      }
+    }
+    const remainingLandings = landingSites
+      .filter((site) => !usedLandingIds.has(site.id))
+      .sort((left, right) =>
+        compareVerticesForScenarioSetup(getVertex(state, left.vertexId), getVertex(state, right.vertexId))
+      );
+    for (const player of orderedPlayers) {
+      if (assignedLandingPlayerIds.has(player.id)) {
+        continue;
+      }
+      const fallback = remainingLandings.shift();
+      if (!fallback) {
+        break;
+      }
+      fallback.beachheadColor = player.color;
+      usedLandingIds.add(fallback.id);
+      assignedLandingPlayerIds.add(player.id);
+      retainedSiteIds.add(fallback.id);
+    }
 
     state.board.sites = state.board.sites.filter((site) => retainedSiteIds.has(site.id));
     const siteByVertexId = new Map(
       state.board.sites
-        .filter((site) => !(site.type === "village" && site.edgeId))
+        .filter((site) => !(site.type === "village" && site.edgeId) && site.vertexId.length > 0)
         .map((site) => [site.vertexId, site])
     );
     for (const vertex of state.board.vertices) {
@@ -978,13 +1051,75 @@ function applyPirateIslandsScenarioSetup(state: GameState): void {
     }
   }
 
+  const officialPlacements = getSeafarersInitialPlacements(
+    {
+      scenarioId: state.gameConfig.scenarioId,
+      boardSize: state.gameConfig.boardSize,
+      playerCount: state.players.length,
+      layoutMode: state.gameConfig.layoutMode
+    },
+    state.board.tiles,
+    state.board.vertices,
+    state.board.edges
+  );
+  const usedPlacementIndices = new Set<number>();
+  const placedPlayerIds = new Set<string>();
+  const usedEdgeIds = new Set<string>();
+
+  if (officialPlacements.length > 0) {
+    for (const player of orderedPlayers) {
+      const matchIndex = officialPlacements.findIndex(
+        (placement, index) => !usedPlacementIndices.has(index) && placement.color === player.color
+      );
+      if (matchIndex === -1) {
+        continue;
+      }
+      const placement = officialPlacements[matchIndex]!;
+      usedPlacementIndices.add(matchIndex);
+      if (
+        isSettlementVertexOpen(state, placement.settlementVertexId, player.id) &&
+        !usedEdgeIds.has(placement.shipEdgeId) &&
+        getEdge(state, placement.shipEdgeId).ownerId === null
+      ) {
+        placeBuilding(state, player.id, placement.settlementVertexId, "settlement");
+        placeShip(state, player.id, placement.shipEdgeId, "ship");
+        usedEdgeIds.add(placement.shipEdgeId);
+        placedPlayerIds.add(player.id);
+      }
+    }
+
+    for (const player of orderedPlayers) {
+      if (placedPlayerIds.has(player.id)) {
+        continue;
+      }
+      const fallbackIndex = officialPlacements.findIndex((_, index) => !usedPlacementIndices.has(index));
+      if (fallbackIndex === -1) {
+        break;
+      }
+      const placement = officialPlacements[fallbackIndex]!;
+      usedPlacementIndices.add(fallbackIndex);
+      if (
+        isSettlementVertexOpen(state, placement.settlementVertexId, player.id) &&
+        !usedEdgeIds.has(placement.shipEdgeId) &&
+        getEdge(state, placement.shipEdgeId).ownerId === null
+      ) {
+        placeBuilding(state, player.id, placement.settlementVertexId, "settlement");
+        placeShip(state, player.id, placement.shipEdgeId, "ship");
+        usedEdgeIds.add(placement.shipEdgeId);
+        placedPlayerIds.add(player.id);
+      }
+    }
+  }
+
   const candidateVertexIds = state.board.vertices
     .filter((vertex) => vertex.islandId === homeIslandId && vertex.coastal === true && !vertex.site)
     .sort(compareVerticesForScenarioSetup)
     .map((vertex) => vertex.id);
-  const usedEdgeIds = new Set<string>();
 
   for (const player of state.players) {
+    if (placedPlayerIds.has(player.id)) {
+      continue;
+    }
     const vertexId = candidateVertexIds.find((candidateVertexId) => {
       if (!isSettlementVertexOpen(state, candidateVertexId, player.id)) {
         return false;
@@ -1034,14 +1169,24 @@ function createPirateIslandsScenarioState(state: GameState): PirateIslandsScenar
   const fleetPathTileIds = buildPirateFleetPathTileIds(state);
   const pirateTileId = state.board.tiles.find((tile) => tile.occupant === "pirate")?.id ?? fleetPathTileIds[0] ?? "";
   const fleetPositionIndex = Math.max(0, fleetPathTileIds.indexOf(pirateTileId));
+  const safeHexCoord = getSeafarersPirateSafeHexCoord({
+    scenarioId: state.gameConfig.scenarioId,
+    boardSize: state.gameConfig.boardSize,
+    playerCount: state.players.length,
+    layoutMode: state.gameConfig.layoutMode
+  });
+  const explicitExclamationTileId = safeHexCoord
+    ? (state.board.tiles.find((tile) => `${tile.q}:${tile.r}` === safeHexCoord)?.id ?? null)
+    : null;
   return {
     type: "pirate_islands",
     fleetPathTileIds,
     fleetPositionIndex,
     exclamationTileId:
-      state.gameConfig.boardSize === "extended" && fleetPathTileIds.length > 2
+      explicitExclamationTileId ??
+      (state.gameConfig.boardSize === "extended" && fleetPathTileIds.length > 2
         ? fleetPathTileIds[Math.floor(fleetPathTileIds.length / 2)] ?? null
-        : null
+        : null)
   };
 }
 
@@ -1109,6 +1254,9 @@ function resolvePirateIslandsFleetRoll(
   playerId: string,
   dice: [number, number]
 ): void {
+  if (areAllPirateFortressesCaptured(state)) {
+    return;
+  }
   const scenarioState = getPirateIslandsScenarioState(state);
   if (!scenarioState || scenarioState.fleetPathTileIds.length === 0) {
     return;
@@ -1144,9 +1292,15 @@ function resolvePirateIslandsFleetRoll(
     }
   });
 
+  const safeHexCoord = getSeafarersPirateSafeHexCoord({
+    scenarioId: state.gameConfig.scenarioId,
+    boardSize: state.gameConfig.boardSize,
+    playerCount: state.players.length,
+    layoutMode: state.gameConfig.layoutMode
+  });
   if (
-    scenarioState.exclamationTileId &&
-    nextTile.id === scenarioState.exclamationTileId
+    (safeHexCoord !== null && `${nextTile.q}:${nextTile.r}` === safeHexCoord) ||
+    (scenarioState.exclamationTileId !== null && nextTile.id === scenarioState.exclamationTileId)
   ) {
     return;
   }
@@ -1613,19 +1767,8 @@ function initializeNewWorldBoardAfterScenarioSetup(state: GameState): void {
     tile.kind = "land";
     tile.resource = isResourceTerrain(tile.terrain) ? tile.terrain : "desert";
   }
-  const robberTile =
-    state.board.tiles.find((tile) => tile.terrain !== "sea" && tile.token === 12) ??
-    state.board.tiles.find((tile) => tile.terrain === "desert") ??
-    state.board.tiles.find((tile) => tile.terrain !== "sea") ??
-    null;
-  if (robberTile) {
-    robberTile.robber = true;
-  }
-  const pirateTile = state.board.tiles.find((tile) => tile.terrain === "sea") ?? null;
-  if (pirateTile) {
-    pirateTile.occupant = "pirate";
-    state.pirateOnFrame = false;
-  }
+  // In New World, both the robber and pirate start off-board on the frame.
+  state.pirateOnFrame = true;
   finalizeSeafarersBoard(state.board.tiles, state.board.vertices, state.board.edges);
   syncScenarioFeatures(state);
   updatePirateBlocks(state);
@@ -1653,18 +1796,33 @@ function clearScenarioSetupTileToken(state: GameState, tile: TileView): void {
 }
 
 function syncScenarioFeatures(state: GameState): void {
-  const currentIslandRewardClaims = new Map<string, string>();
-  const usesSharedMarkerClaims = usesSharedIslandRewardMarkers(state.gameConfig.scenarioId);
-  if (usesSharedMarkerClaims) {
-    for (const marker of state.board.scenarioMarkers ?? []) {
-      if (marker.type === "island_reward" && marker.claimedByPlayerId) {
-        currentIslandRewardClaims.set(marker.regionId, marker.claimedByPlayerId);
+  const currentIslandRewardClaims = new Map<string, string[]>();
+  for (const marker of state.board.scenarioMarkers ?? []) {
+    if (marker.type !== "island_reward") {
+      continue;
+    }
+    const existing = currentIslandRewardClaims.get(marker.regionId) ?? [];
+    const markerClaimants = marker.claimedByPlayerIds?.length
+      ? marker.claimedByPlayerIds
+      : marker.claimedByPlayerId
+        ? [marker.claimedByPlayerId]
+        : [];
+    for (const claimantId of markerClaimants) {
+      if (!existing.includes(claimantId)) {
+        existing.push(claimantId);
       }
     }
-    for (const player of state.players) {
-      for (const regionId of player.rewardedRegionIds) {
-        currentIslandRewardClaims.set(regionId, player.id);
+    if (existing.length > 0) {
+      currentIslandRewardClaims.set(marker.regionId, existing);
+    }
+  }
+  for (const player of state.players) {
+    for (const regionId of player.rewardedRegionIds) {
+      const existing = currentIslandRewardClaims.get(regionId) ?? [];
+      if (!existing.includes(player.id)) {
+        existing.push(player.id);
       }
+      currentIslandRewardClaims.set(regionId, existing);
     }
   }
 
@@ -1679,16 +1837,55 @@ function syncScenarioFeatures(state: GameState): void {
     state.board.vertices,
     state.board.edges
   );
-  for (const marker of features.scenarioMarkers) {
+  const suppressIslandRewards =
+    state.gameConfig.scenarioId === "seafarers.fog_islands" ||
+    state.gameConfig.scenarioId === "seafarers.forgotten_tribe";
+  const scenarioMarkers = suppressIslandRewards
+    ? features.scenarioMarkers.filter((marker) => marker.type !== "island_reward")
+    : features.scenarioMarkers;
+  for (const marker of scenarioMarkers) {
     if (marker.type !== "island_reward") {
       continue;
     }
-    marker.claimedByPlayerId = usesSharedMarkerClaims
-      ? (currentIslandRewardClaims.get(marker.regionId) ?? null)
-      : null;
+    const claimants = currentIslandRewardClaims.get(marker.regionId) ?? [];
+    marker.claimedByPlayerIds = [...claimants];
+    marker.claimedByPlayerId = claimants[claimants.length - 1] ?? null;
   }
   state.board.sites = features.sites;
-  state.board.scenarioMarkers = features.scenarioMarkers;
+  state.board.scenarioMarkers = scenarioMarkers;
+}
+
+function pruneInvalidNewWorldScenarioSetupPorts(state: GameState): void {
+  if (state.board.ports.length === 0) {
+    return;
+  }
+  const setupState = getScenarioSetupState(state);
+  const tileById = new Map(state.board.tiles.map((tile) => [tile.id, tile]));
+  const retainedPorts: GameState["board"]["ports"] = [];
+  for (const port of state.board.ports) {
+    const edge = getEdge(state, port.edgeId);
+    const adjacentTiles = edge.tileIds
+      .map((tileId) => tileById.get(tileId) ?? null)
+      .filter((tile): tile is TileView => tile !== null);
+    const allDefined =
+      adjacentTiles.length > 0 &&
+      adjacentTiles.every((tile) => tile.terrain !== null && tile.terrain !== undefined);
+    const landCount = adjacentTiles.filter((tile) => isNewWorldLandTerrain(tile.terrain)).length;
+    const seaCount = adjacentTiles.filter((tile) => tile.terrain === "sea").length;
+    const isValidCoast =
+      allDefined &&
+      ((adjacentTiles.length === 1 && landCount === 1) ||
+        (adjacentTiles.length === 2 && landCount === 1 && seaCount === 1));
+    if (isValidCoast) {
+      retainedPorts.push(port);
+    } else {
+      setupState.portPool[port.type] += 1;
+    }
+  }
+  if (retainedPorts.length !== state.board.ports.length) {
+    state.board.ports = retainedPorts;
+    syncScenarioSetupPortTypes(state);
+  }
 }
 
 function handleScenarioSetupPlaceTile(
@@ -1716,6 +1913,7 @@ function handleScenarioSetupPlaceTile(
   tile.discovered = true;
   tile.robber = false;
   tile.occupant = null;
+  pruneInvalidNewWorldScenarioSetupPorts(state);
   resetScenarioSetupReady(state);
   recomputeNewWorldScenarioSetupState(state);
 }
@@ -1736,6 +1934,7 @@ function handleScenarioSetupClearTile(state: GameState, playerId: string, tileId
   tile.discovered = false;
   tile.robber = false;
   tile.occupant = null;
+  pruneInvalidNewWorldScenarioSetupPorts(state);
   resetScenarioSetupReady(state);
   recomputeNewWorldScenarioSetupState(state);
 }
@@ -1826,6 +2025,7 @@ function handleScenarioSetupClearPort(state: GameState, playerId: string, edgeId
 }
 
 function handleScenarioSetupSetReady(state: GameState, playerId: string, ready: boolean): void {
+  void getPlayer(state, playerId);
   const setupState = getScenarioSetupState(state);
   if (ready && (setupState.stage !== "ready" || setupState.validationErrorCode !== null)) {
     throw new GameRuleError("game.scenario_setup_not_ready");
@@ -2014,6 +2214,7 @@ function handleInitialRoad(
     resolveScenarioEdgeRewards(state, playerId, edgeId);
   } else {
     placeRoad(state, playerId, edgeId);
+    maybeEstablishVillageTrade(state, playerId, edgeId);
   }
   appendEvent(state, {
     type: "initial_road_placed",
@@ -2164,6 +2365,7 @@ function handleBuildRoad(
   }
 
   placeRoad(state, playerId, edgeId);
+  maybeEstablishVillageTrade(state, playerId, edgeId);
   appendEvent(state, {
     type: "road_built",
     byPlayerId: playerId,
@@ -2394,6 +2596,7 @@ function handlePlaceFreeRoad(
     });
   } else {
     placeRoad(state, playerId, edgeId);
+    maybeEstablishVillageTrade(state, playerId, edgeId);
     appendEvent(state, {
       type: "road_built",
       byPlayerId: playerId,
@@ -2747,7 +2950,6 @@ function handlePlacePortToken(
   target: { edgeId?: string; vertexId?: string },
   portType: PortType
 ): void {
-  const vertexId = target.vertexId ?? "";
   ensurePhase(isBuildActionPhase(state.phase));
   ensureCurrentPlayer(state, playerId);
 
@@ -2756,18 +2958,46 @@ function handlePlacePortToken(
   if (tokenIndex === -1) {
     throw new GameRuleError("game.scenario_action_unavailable");
   }
-  if (!vertexId || !getPlaceablePortVertices(state, playerId).includes(vertexId)) {
+
+  const legalEdgeIds = getPlaceablePortEdges(state, playerId);
+  const resolvedEdgeId = target.edgeId
+    ? (legalEdgeIds.includes(target.edgeId) ? target.edgeId : null)
+    : target.vertexId
+      ? (legalEdgeIds.find((candidateEdgeId) =>
+          getEdge(state, candidateEdgeId).vertexIds.includes(target.vertexId!)
+        ) ?? null)
+      : null;
+  if (!resolvedEdgeId) {
     throw new GameRuleError("game.scenario_action_unavailable");
   }
 
-  const vertex = getVertex(state, vertexId);
-  vertex.portType = portType;
+  const edge = getEdge(state, resolvedEdgeId);
+  const playerOwnedVertexId =
+    (target.vertexId &&
+    edge.vertexIds.includes(target.vertexId) &&
+    getVertex(state, target.vertexId).building?.ownerId === playerId
+      ? target.vertexId
+      : edge.vertexIds.find((candidateVertexId) => getVertex(state, candidateVertexId).building?.ownerId === playerId)) ??
+    edge.vertexIds[0];
+
+  state.board.ports.push({
+    id: `port-token-${state.board.ports.length + 1}`,
+    edgeId: resolvedEdgeId,
+    vertexIds: [...edge.vertexIds] as [string, string],
+    type: portType
+  });
+  getVertex(state, edge.vertexIds[0]).portType = portType;
+  getVertex(state, edge.vertexIds[1]).portType = portType;
   player.harborTokens.splice(tokenIndex, 1);
 
   appendEvent(state, {
     type: "harbor_token_placed",
     byPlayerId: playerId,
-    payload: { vertexId, portType }
+    payload: {
+      vertexId: playerOwnedVertexId,
+      edgeId: resolvedEdgeId,
+      portType
+    }
   });
 }
 
@@ -2780,11 +3010,11 @@ function handleClaimWonder(
   ensureCurrentPlayer(state, playerId);
   const site =
     (target.wonderId
-      ? state.board.sites.find(
+      ? (state.board.sites ?? []).find(
           (entry): entry is Extract<BoardSiteView, { type: "wonder" }> =>
             entry.type === "wonder" && entry.wonderId === target.wonderId
-        )
-      : null) ?? (target.vertexId ? getSiteAtVertex(state, target.vertexId, "wonder") : null);
+        ) ?? null
+      : null) ?? (target.vertexId ? findWonderSiteByVertexId(state, target.vertexId) : null);
   if (
     !site ||
     site.ownerId ||
@@ -2815,11 +3045,11 @@ function handleBuildWonderLevel(
   ensureCurrentPlayer(state, playerId);
   const site =
     (target.wonderId
-      ? state.board.sites.find(
+      ? (state.board.sites ?? []).find(
           (entry): entry is Extract<BoardSiteView, { type: "wonder" }> =>
             entry.type === "wonder" && entry.wonderId === target.wonderId
-        )
-      : null) ?? (target.vertexId ? getSiteAtVertex(state, target.vertexId, "wonder") : null);
+        ) ?? null
+      : null) ?? (target.vertexId ? findWonderSiteByVertexId(state, target.vertexId) : null);
   if (!site || site.ownerId !== playerId || (site.progress ?? 0) >= 4) {
     throw new GameRuleError("game.wonder_not_owned");
   }
@@ -2837,10 +3067,12 @@ function handleBuildWonderLevel(
     byPlayerId: playerId,
     payload: { vertexId: site.vertexId, wonderId: site.wonderId, level: site.progress }
   });
+
+  maybeDeclareWinner(state);
 }
 
 function handleAttackFortress(state: GameState, playerId: string, vertexId: string): void {
-  ensurePhase(isBuildActionPhase(state.phase));
+  ensurePhase(isShipMovePhase(state.phase));
   ensureCurrentPlayer(state, playerId);
   clearTradeOffers(state);
   performFortressAttack(state, playerId, vertexId);
@@ -2892,16 +3124,13 @@ function performFortressAttack(state: GameState, playerId: string, vertexId: str
     }
   }
   syncVertexSite(state, site);
-  if (
-    (state.board.sites ?? []).every(
-      (candidateSite) => (candidateSite.type === "fortress" ? candidateSite.captured : true)
-    )
-  ) {
+  if (areAllPirateFortressesCaptured(state)) {
     for (const tile of state.board.tiles) {
       if (tile.occupant === "pirate") {
         tile.occupant = null;
       }
     }
+    state.pirateOnFrame = false;
     updatePirateBlocks(state);
   }
 
@@ -3093,13 +3322,18 @@ function handleMaritimeTrade(
 function handleEndTurn(state: GameState, playerId: string): void {
   ensurePhase(state.phase === "turn_action" || state.phase === "special_build" || state.phase === "paired_player_action");
   ensureCurrentPlayer(state, playerId);
+  if (hasRequiredHarborTokenPlacement(state, playerId)) {
+    throw new GameRuleError("game.harbor_token_placement_required");
+  }
   clearTradeOffers(state);
 
-  const fortressVertexId = getAttackableFortressVertices(state, playerId)[0] ?? null;
-  if (fortressVertexId) {
-    performFortressAttack(state, playerId, fortressVertexId);
-    if (state.phase === "game_over") {
-      return;
+  if (isShipMovePhase(state.phase)) {
+    const fortressVertexId = getAttackableFortressVertices(state, playerId)[0] ?? null;
+    if (fortressVertexId) {
+      performFortressAttack(state, playerId, fortressVertexId);
+      if (state.winnerId !== null) {
+        return;
+      }
     }
   }
 
@@ -3293,7 +3527,7 @@ function placeBuilding(
   type: "settlement" | "city"
 ): void {
   const player = getPlayer(state, playerId);
-  if (type === "settlement" && player.settlements.length >= 5) {
+  if (type === "settlement" && player.settlements.length >= getMaxBoardSettlements(state, playerId)) {
     throw new GameRuleError("game.settlements_unavailable");
   }
 
@@ -3696,17 +3930,31 @@ function maybeDeclareWinner(state: GameState): void {
     return;
   }
 
-  if (state.gameConfig.scenarioId === "seafarers.cloth_for_catan" && state.phase === "turn_roll") {
+  if (
+    state.gameConfig.scenarioId === "seafarers.cloth_for_catan" &&
+    state.phase !== "scenario_setup" &&
+    state.phase !== "setup_forward" &&
+    state.phase !== "setup_reverse"
+  ) {
     const depletedVillageCount = (state.board.sites ?? []).filter(
       (site) => site.type === "village" && site.clothSupply === 0
     ).length;
     if (depletedVillageCount >= 5) {
+      const playerCount = Math.max(1, state.players.length);
       const winningPlayer = [...state.players].sort((left, right) => {
         const pointDelta = getVictoryPoints(state, right.id) - getVictoryPoints(state, left.id);
         if (pointDelta !== 0) {
           return pointDelta;
         }
-        return right.clothCount - left.clothCount;
+        const clothDelta = right.clothCount - left.clothCount;
+        if (clothDelta !== 0) {
+          return clothDelta;
+        }
+        const leftIndex = state.players.findIndex((player) => player.id === left.id);
+        const rightIndex = state.players.findIndex((player) => player.id === right.id);
+        const leftOffset = (leftIndex - state.currentPlayerIndex + playerCount) % playerCount;
+        const rightOffset = (rightIndex - state.currentPlayerIndex + playerCount) % playerCount;
+        return leftOffset - rightOffset;
       })[0];
       if (winningPlayer) {
         declareWinner(state, winningPlayer.id);
@@ -3903,6 +4151,29 @@ function getAllowedMoves(state: GameState, playerId: string): AllowedMoves {
     hasPendingDevelopmentEffect && !goldLocksOtherActions && state.pendingDevelopmentEffect?.type === "road_building"
       ? getLegalFreeRouteEdges(state, playerId)
       : [];
+  const placeablePortEdgeIds =
+    isCurrentPlayer && isBuildPhase && !hasPendingDevelopmentEffect && !goldLocksOtherActions
+      ? getPlaceablePortEdges(state, playerId)
+      : [];
+  const placeablePortVertexIds =
+    placeablePortEdgeIds.length > 0 ? getPlaceablePortVertices(state, playerId) : [];
+  const mustPlaceHarborToken =
+    isCurrentPlayer &&
+    isBuildPhase &&
+    getPlayer(state, playerId).harborTokens.length > 0 &&
+    placeablePortEdgeIds.length > 0;
+  const claimableWonderIds =
+    isCurrentPlayer && isBuildPhase && !hasPendingDevelopmentEffect && !goldLocksOtherActions
+      ? getClaimableWonderIds(state, playerId)
+      : [];
+  const buildableWonderIds =
+    isCurrentPlayer && isBuildPhase && !hasPendingDevelopmentEffect && !goldLocksOtherActions
+      ? getBuildableWonderIds(state, playerId)
+      : [];
+  const wonderVertexIds =
+    claimableWonderIds.length > 0 || buildableWonderIds.length > 0
+      ? getWonderActionVertices(state, playerId)
+      : [];
 
   return {
     canRoll:
@@ -3917,7 +4188,12 @@ function getAllowedMoves(state: GameState, playerId: string): AllowedMoves {
       !goldLocksOtherActions &&
       state.developmentDeck.length > 0 &&
       hasResources(getPlayer(state, playerId).resources, BUILD_COSTS.development),
-    canEndTurn: isBuildPhase && isCurrentPlayer && !hasActivePendingDevelopmentEffect && !goldLocksOtherActions,
+    canEndTurn:
+      isBuildPhase &&
+      isCurrentPlayer &&
+      !hasActivePendingDevelopmentEffect &&
+      !goldLocksOtherActions &&
+      !mustPlaceHarborToken,
     canCreateTradeOffer:
       state.phase === "turn_action" && !hasActivePendingDevelopmentEffect && !goldLocksOtherActions,
     canMaritimeTrade:
@@ -4015,19 +4291,13 @@ function getAllowedMoves(state: GameState, playerId: string): AllowedMoves {
       .map((offer) => offer.id),
     goldResourceChoiceCount: playerMayResolveGold ? activeGoldSelection.count : 0,
     goldResourceChoiceSource: playerMayResolveGold ? activeGoldSelection.source : null,
-    placeablePortVertexIds:
-      isCurrentPlayer && isBuildPhase && !hasPendingDevelopmentEffect && !goldLocksOtherActions
-        ? getPlaceablePortVertices(state, playerId)
-        : [],
-    placeablePortEdgeIds: [],
-    wonderVertexIds:
-      isCurrentPlayer && isBuildPhase && !hasPendingDevelopmentEffect && !goldLocksOtherActions
-        ? getWonderActionVertices(state, playerId)
-        : [],
-    claimableWonderIds: [],
-    buildableWonderIds: [],
+    placeablePortVertexIds,
+    placeablePortEdgeIds,
+    wonderVertexIds,
+    claimableWonderIds,
+    buildableWonderIds,
     fortressVertexIds:
-      isCurrentPlayer && isBuildPhase && !hasPendingDevelopmentEffect && !goldLocksOtherActions
+      isCurrentPlayer && isShipMovePhase(state.phase) && !hasPendingDevelopmentEffect && !goldLocksOtherActions
         ? getAttackableFortressVertices(state, playerId)
         : []
   };
@@ -4067,11 +4337,34 @@ function getRobberDiscardStatusView(state: GameState): MatchSnapshot["robberDisc
 }
 
 function getInitialSettlementVertices(state: GameState): string[] {
+  const isThroughTheDesert =
+    state.gameConfig.rulesFamily === "seafarers" &&
+    state.gameConfig.scenarioId === "seafarers.through_the_desert";
+  const tileRegionMap = isThroughTheDesert ? computeThroughTheDesertTileRegions(state) : undefined;
+  const preferredRegionIds = isThroughTheDesert
+    ? new Set(getPreferredSetupRegionIds(state, 1, tileRegionMap))
+    : undefined;
+  const homeIslandCount =
+    state.gameConfig.rulesFamily === "seafarers"
+      ? getSeafarersHomeIslandCount(state.gameConfig.scenarioId)
+      : 0;
+  const preferredIslandIds =
+    !isThroughTheDesert &&
+    state.gameConfig.rulesFamily === "seafarers" &&
+    state.gameConfig.scenarioId !== "seafarers.fog_islands" &&
+    homeIslandCount > 0
+      ? new Set(getPreferredSetupIslandIds(state, homeIslandCount))
+      : undefined;
+  const context: InitialSettlementCheckContext = {
+    ...(tileRegionMap ? { tileRegionMap } : {}),
+    ...(preferredRegionIds ? { preferredRegionIds } : {}),
+    ...(preferredIslandIds ? { preferredIslandIds } : {})
+  };
   return state.board.vertices
     .filter(
       (vertex) =>
         isSettlementVertexOpen(state, vertex.id) &&
-        isInitialSettlementVertexAllowed(state, vertex.id)
+        isInitialSettlementVertexAllowed(state, vertex.id, context)
     )
     .map((vertex) => vertex.id);
 }
@@ -4158,7 +4451,7 @@ function getLegalFreeRouteOptions(state: GameState, playerId: string): RoutePlac
 
 function getLegalSettlementVertices(state: GameState, playerId: string): string[] {
   const player = getPlayer(state, playerId);
-  if (player.settlements.length >= 5) {
+  if (player.settlements.length >= getMaxBoardSettlements(state, playerId)) {
     return [];
   }
   return state.board.vertices
@@ -4297,43 +4590,112 @@ function getPlayableDevelopmentCards(state: GameState, playerId: string): Develo
   return [...types];
 }
 
-function getPlaceablePortVertices(state: GameState, playerId: string): string[] {
+function getPlaceablePortEdges(state: GameState, playerId: string): string[] {
   const player = getPlayer(state, playerId);
   if (player.harborTokens.length === 0) {
     return [];
   }
 
-  return [...player.settlements, ...player.cities].filter((vertexId) => {
-    const vertex = getVertex(state, vertexId);
-    if (vertex.coastal !== true || vertex.portType !== null) {
-      return false;
+  const occupiedPortEdgeIds = new Set(state.board.ports.map((port) => port.edgeId));
+  return state.board.edges
+    .filter((edge) => {
+      if (occupiedPortEdgeIds.has(edge.id)) {
+        return false;
+      }
+      const isCoastal =
+        edge.routeZone === "coast" ||
+        (edge.tileIds.length === 1 &&
+          (() => {
+            const tile = getTile(state, edge.tileIds[0]!);
+            return tile.terrain !== "sea" && tile.kind !== "sea" && !tile.hidden;
+          })());
+      if (!isCoastal) {
+        return false;
+      }
+      const touchesOwnBuilding = edge.vertexIds.some(
+        (vertexId) => getVertex(state, vertexId).building?.ownerId === playerId
+      );
+      if (!touchesOwnBuilding) {
+        return false;
+      }
+      return edge.vertexIds.every((vertexId) => getVertex(state, vertexId).portType === null);
+    })
+    .map((edge) => edge.id);
+}
+
+function getPlaceablePortVertices(state: GameState, playerId: string): string[] {
+  const legalEdgeIds = getPlaceablePortEdges(state, playerId);
+  if (legalEdgeIds.length === 0) {
+    return [];
+  }
+
+  const vertices = new Set<string>();
+  for (const edgeId of legalEdgeIds) {
+    const edge = getEdge(state, edgeId);
+    for (const vertexId of edge.vertexIds) {
+      if (getVertex(state, vertexId).building?.ownerId === playerId) {
+        vertices.add(vertexId);
+      }
     }
-    if (state.gameConfig.scenarioId !== "seafarers.forgotten_tribe") {
-      return true;
-    }
-    return vertex.adjacentVertexIds.every((adjacentVertexId) => getVertex(state, adjacentVertexId).portType === null);
-  });
+  }
+  return [...vertices];
+}
+
+function hasRequiredHarborTokenPlacement(state: GameState, playerId: string): boolean {
+  const player = getPlayer(state, playerId);
+  return player.harborTokens.length > 0 && getPlaceablePortEdges(state, playerId).length > 0;
+}
+
+function getClaimableWonderIds(state: GameState, playerId: string): WonderId[] {
+  if (playerOwnsWonder(state, playerId)) {
+    return [];
+  }
+
+  return (state.board.sites ?? [])
+    .filter(
+      (site): site is Extract<BoardSiteView, { type: "wonder" }> =>
+        site.type === "wonder" && !site.ownerId && meetsWonderRequirement(state, playerId, site)
+    )
+    .map((site) => site.wonderId);
+}
+
+function getBuildableWonderIds(state: GameState, playerId: string): WonderId[] {
+  const player = getPlayer(state, playerId);
+  return (state.board.sites ?? [])
+    .filter(
+      (site): site is Extract<BoardSiteView, { type: "wonder" }> =>
+        site.type === "wonder" &&
+        site.ownerId === playerId &&
+        (site.progress ?? 0) < 4 &&
+        hasResources(player.resources, site.buildCost)
+    )
+    .map((site) => site.wonderId);
 }
 
 function getWonderActionVertices(state: GameState, playerId: string): string[] {
-  return (state.board.sites ?? [])
-    .filter((site) => site.type === "wonder")
-    .filter((site) => {
-      const vertex = getVertex(state, site.vertexId);
-      if (!site.ownerId) {
-        return (
-          vertex.building?.ownerId === playerId &&
-          !playerOwnsWonder(state, playerId) &&
-          meetsWonderRequirement(state, playerId, site)
-        );
-      }
-      return (
-        site.ownerId === playerId &&
-        (site.progress ?? 0) < 4 &&
-        hasResources(getPlayer(state, playerId).resources, site.buildCost)
-      );
-    })
-    .map((site) => site.vertexId);
+  const actionableWonderIds = new Set<WonderId>([
+    ...getClaimableWonderIds(state, playerId),
+    ...getBuildableWonderIds(state, playerId)
+  ]);
+  if (actionableWonderIds.size === 0) {
+    return [];
+  }
+
+  const vertexIds = new Set<string>();
+  for (const site of state.board.sites ?? []) {
+    if (site.type !== "wonder" || !actionableWonderIds.has(site.wonderId)) {
+      continue;
+    }
+    const markerVertices = getWonderMarkerVertexIds(site);
+    const ownedMarkerVertices = markerVertices.filter(
+      (vertexId) => getVertex(state, vertexId).building?.ownerId === playerId
+    );
+    const preferredVertices = ownedMarkerVertices.length > 0 ? ownedMarkerVertices : markerVertices;
+    for (const vertexId of preferredVertices) {
+      vertexIds.add(vertexId);
+    }
+  }
+  return [...vertexIds];
 }
 
 function getAttackableFortressVertices(state: GameState, playerId: string): string[] {
@@ -4498,6 +4860,9 @@ function resolveRouteBuildType(
 }
 
 function ensureSettlementPlacement(state: GameState, playerId: string, vertexId: string): void {
+  if (getPlayer(state, playerId).settlements.length >= getMaxBoardSettlements(state, playerId)) {
+    throw new GameRuleError("game.settlements_unavailable");
+  }
   if (!isSettlementVertexOpen(state, vertexId, playerId)) {
     throw new GameRuleError("game.intersection_occupied");
   }
@@ -4625,7 +4990,7 @@ function createDevelopmentDeck(
   if (gameConfig.scenarioId === "seafarers.pirate_islands") {
     if (playerCount === 3) {
       deckCounts.victory_point = 0;
-    } else if (playerCount === 4) {
+    } else if (playerCount >= 4) {
       deckCounts.knight += deckCounts.victory_point;
       deckCounts.victory_point = 0;
     }
@@ -4793,8 +5158,7 @@ function getPublicVictoryPoints(state: GameState, playerId: string): number {
     (player.hasLargestArmy ? 2 : 0) +
     (player.hasLongestRoad ? 2 : 0) +
     player.specialVictoryPoints +
-    (state.gameConfig.scenarioId === "seafarers.cloth_for_catan" ? Math.floor(player.clothCount / 2) : 0) +
-    player.wonderProgress
+    (state.gameConfig.scenarioId === "seafarers.cloth_for_catan" ? Math.floor(player.clothCount / 2) : 0)
   );
 }
 
@@ -5127,23 +5491,29 @@ function maybeEstablishVillageTrade(state: GameState, playerId: string, edgeId: 
   }
 
   const edge = getEdge(state, edgeId);
-  if (edge.routeType !== "ship" && edge.routeType !== "warship") {
+  if (
+    edge.ownerId !== playerId ||
+    (edge.routeType !== "ship" && edge.routeType !== "warship" && edge.routeType !== "road")
+  ) {
     return;
   }
 
+  const player = getPlayer(state, playerId);
   const candidateSites = (state.board.sites ?? []).filter(
     (entry): entry is Extract<BoardSiteView, { type: "village" }> =>
-      entry.type === "village" && (entry.edgeId === edgeId || edge.vertexIds.includes(entry.vertexId))
+      entry.type === "village" && edge.vertexIds.includes(entry.vertexId)
   );
   for (const site of candidateSites) {
-    if (site.clothSupply <= 0) {
-      continue;
-    }
-    if (hasVillageShipConnection(state, playerId, site, edgeId)) {
+    if (player.claimedVillageIds.includes(site.id)) {
       continue;
     }
 
-    getPlayer(state, playerId).clothCount += 1;
+    player.claimedVillageIds.push(site.id);
+    if (site.clothSupply <= 0) {
+      continue;
+    }
+
+    player.clothCount += 1;
     site.clothSupply = Math.max(0, site.clothSupply - 1);
     syncVertexSite(state, site);
     appendEvent(state, {
@@ -5168,86 +5538,51 @@ function awardVillageClothForRoll(state: GameState, roll: number): void {
       continue;
     }
 
-    const villageClothGranted = Math.min(site.clothSupply, connectedPlayerIds.length);
-    const generalClothGranted = Math.min(
-      getGeneralClothSupply(state),
-      Math.max(0, connectedPlayerIds.length - villageClothGranted)
-    );
-    const totalClothGranted = villageClothGranted + generalClothGranted;
-    if (totalClothGranted <= 0) {
-      continue;
-    }
-
-    for (const playerId of connectedPlayerIds.slice(0, totalClothGranted)) {
+    let grantedAny = false;
+    for (const playerId of connectedPlayerIds) {
+      if (site.clothSupply <= 0) {
+        break;
+      }
       getPlayer(state, playerId).clothCount += 1;
+      site.clothSupply -= 1;
+      grantedAny = true;
     }
-    site.clothSupply = Math.max(0, site.clothSupply - villageClothGranted);
-    syncVertexSite(state, site);
+    if (grantedAny) {
+      syncVertexSite(state, site);
+    }
   }
-}
-
-function getGeneralClothSupply(state: GameState): number {
-  if (state.gameConfig.scenarioId !== "seafarers.cloth_for_catan") {
-    return 0;
-  }
-
-  const totalVillageCloth = (state.board.sites ?? []).reduce((sum, site) => {
-    return site.type === "village" ? sum + site.clothSupply : sum;
-  }, 0);
-  const totalPlayerCloth = state.players.reduce((sum, player) => sum + player.clothCount, 0);
-  return Math.max(
-    0,
-    CLOTH_TOKEN_TOTAL_BY_BOARD_SIZE[state.gameConfig.boardSize] - totalVillageCloth - totalPlayerCloth
-  );
 }
 
 function getVillageConnectedPlayerIds(
   state: GameState,
   site: Extract<BoardSiteView, { type: "village" }>
 ): string[] {
-  if (site.edgeId) {
-    const edge = getEdge(state, site.edgeId);
-    if (!edge.ownerId || (edge.routeType !== "ship" && edge.routeType !== "warship")) {
-      return [];
-    }
-    return [edge.ownerId];
-  }
-
   const vertex = getVertex(state, site.vertexId);
   const connected = new Set<string>();
+  if (vertex.building) {
+    connected.add(vertex.building.ownerId);
+  }
   for (const edgeId of vertex.edgeIds) {
     const edge = getEdge(state, edgeId);
-    if (!edge.ownerId || (edge.routeType !== "ship" && edge.routeType !== "warship")) {
+    if (
+      !edge.ownerId ||
+      (edge.routeType !== "ship" &&
+        edge.routeType !== "warship" &&
+        edge.routeType !== "road" &&
+        edge.routeType !== null)
+    ) {
       continue;
     }
     connected.add(edge.ownerId);
   }
-  return [...connected];
-}
 
-function hasVillageShipConnection(
-  state: GameState,
-  playerId: string,
-  site: Extract<BoardSiteView, { type: "village" }>,
-  excludeEdgeId: string
-): boolean {
-  if (site.edgeId) {
-    if (site.edgeId === excludeEdgeId) {
-      return false;
-    }
-    const edge = getEdge(state, site.edgeId);
-    return edge.ownerId === playerId && (edge.routeType === "ship" || edge.routeType === "warship");
-  }
-
-  return getVertex(state, site.vertexId).edgeIds.some((edgeId) => {
-    if (edgeId === excludeEdgeId) {
-      return false;
-    }
-    const edge = getEdge(state, edgeId);
-    return (
-      edge.ownerId === playerId &&
-      (edge.routeType === "ship" || edge.routeType === "warship")
-    );
+  const playerCount = Math.max(1, state.players.length);
+  return [...connected].sort((leftId, rightId) => {
+    const leftIndex = state.players.findIndex((player) => player.id === leftId);
+    const rightIndex = state.players.findIndex((player) => player.id === rightId);
+    const leftOffset = (leftIndex - state.currentPlayerIndex + playerCount) % playerCount;
+    const rightOffset = (rightIndex - state.currentPlayerIndex + playerCount) % playerCount;
+    return leftOffset - rightOffset;
   });
 }
 
@@ -5271,6 +5606,13 @@ function resolveSettlementScenarioRewards(
   playerId: string,
   vertexId: string
 ): void {
+  if (
+    state.gameConfig.scenarioId === "seafarers.fog_islands" ||
+    state.gameConfig.scenarioId === "seafarers.forgotten_tribe"
+  ) {
+    return;
+  }
+
   const player = getPlayer(state, playerId);
   const regionId = getScenarioRewardRegionId(state, vertexId);
   if (!regionId || player.homeRegionIds.includes(regionId) || player.rewardedRegionIds.includes(regionId)) {
@@ -5289,7 +5631,16 @@ function resolveSettlementScenarioRewards(
     (marker): marker is Extract<NonNullable<GameState["board"]["scenarioMarkers"]>[number], { type: "island_reward" }> =>
       marker.type === "island_reward" && marker.regionId === regionId
   );
-  if (rewardMarker && usesSharedIslandRewardMarkers(state.gameConfig.scenarioId)) {
+  if (rewardMarker) {
+    const claimedByPlayerIds = rewardMarker.claimedByPlayerIds
+      ? [...rewardMarker.claimedByPlayerIds]
+      : rewardMarker.claimedByPlayerId
+        ? [rewardMarker.claimedByPlayerId]
+        : [];
+    if (!claimedByPlayerIds.includes(playerId)) {
+      claimedByPlayerIds.push(playerId);
+    }
+    rewardMarker.claimedByPlayerIds = claimedByPlayerIds;
     rewardMarker.claimedByPlayerId = playerId;
   }
   appendEvent(state, {
@@ -5310,17 +5661,8 @@ function getScenarioRewardRegionId(state: GameState, vertexId: string): string |
   return getVertex(state, vertexId).islandId ?? null;
 }
 
-function usesSharedIslandRewardMarkers(scenarioId: GameConfig["scenarioId"]): boolean {
-  return scenarioId !== "seafarers.new_world";
-}
-
-function getThroughTheDesertRegionId(state: GameState, vertexId: string): string | null {
+function computeThroughTheDesertTileRegions(state: GameState): Map<string, string> {
   const tileById = new Map(state.board.tiles.map((tile) => [tile.id, tile]));
-  const startTileIds = getVertex(state, vertexId).tileIds.filter((tileId) => isThroughTheDesertRegionTile(getTile(state, tileId)));
-  if (!startTileIds.length) {
-    return null;
-  }
-
   const landNeighbors = new Map<string, string[]>();
   for (const tile of state.board.tiles) {
     if (!isThroughTheDesertRegionTile(tile)) {
@@ -5373,7 +5715,23 @@ function getThroughTheDesertRegionId(state: GameState, vertexId: string): string
     }
   }
 
-  return componentByTileId.get(startTileIds[0]!) ?? null;
+  return componentByTileId;
+}
+
+function getThroughTheDesertRegionId(
+  state: GameState,
+  vertexId: string,
+  precomputedTileRegions?: Map<string, string>
+): string | null {
+  const componentByTileId = precomputedTileRegions ?? computeThroughTheDesertTileRegions(state);
+  const vertex = getVertex(state, vertexId);
+  for (const tileId of vertex.tileIds) {
+    const regionId = componentByTileId.get(tileId);
+    if (regionId) {
+      return regionId;
+    }
+  }
+  return null;
 }
 
 function isThroughTheDesertRegionTile(tile: TileView): boolean {
@@ -5423,26 +5781,53 @@ function getSiteAtVertex(
     | null;
 }
 
+function findWonderSiteByVertexId(
+  state: GameState,
+  vertexId: string
+): Extract<BoardSiteView, { type: "wonder" }> | null {
+  if (!vertexId) {
+    return null;
+  }
+  return (
+    (state.board.sites ?? []).find(
+      (site): site is Extract<BoardSiteView, { type: "wonder" }> =>
+        site.type === "wonder" &&
+        (site.vertexId === vertexId || (site.markerVertexIds?.includes(vertexId) ?? false))
+    ) ?? null
+  );
+}
+
+function getWonderMarkerVertexIds(
+  site: Extract<BoardSiteView, { type: "wonder" }>
+): string[] {
+  if (site.markerVertexIds && site.markerVertexIds.length > 0) {
+    return site.markerVertexIds.filter((vertexId) => vertexId.length > 0);
+  }
+  return site.vertexId ? [site.vertexId] : [];
+}
+
 function syncVertexSite(state: GameState, site: NonNullable<GameState["board"]["sites"]>[number]): void {
-  const vertex = getVertex(state, site.vertexId);
-  if (site.type === "village" && site.edgeId) {
-    if (vertex.site?.id === site.id) {
-      vertex.site = null;
+  if (site.vertexId) {
+    const vertex = getVertex(state, site.vertexId);
+    if (site.type === "village" && site.edgeId) {
+      if (vertex.site?.id === site.id) {
+        vertex.site = null;
+      }
+    } else {
+      vertex.site = cloneBoardSite(site);
     }
-  } else {
-    vertex.site = { ...site };
   }
   if (!state.board.sites) {
-    state.board.sites = [{ ...site }];
+    state.board.sites = [cloneBoardSite(site)];
     return;
   }
 
   const index = state.board.sites.findIndex((entry) => entry.id === site.id);
   if (index === -1) {
-    state.board.sites.push({ ...site });
+    state.board.sites.push(cloneBoardSite(site));
     return;
   }
-  state.board.sites[index] = { ...site };
+  state.board.sites[index] = cloneBoardSite(site);
 }
 
 function getPirateStealTypesForTarget(state: GameState, targetPlayerId: string): PirateStealType[] {
@@ -5479,9 +5864,11 @@ function declareWinner(state: GameState, playerId: string): void {
 }
 
 function getPlayerWonderProgress(state: GameState, playerId: string): number {
+  const player = getPlayer(state, playerId);
   return Math.max(
+    player.wonderProgress,
     0,
-    ...state.board.sites
+    ...(state.board.sites ?? [])
       .filter(
         (site): site is Extract<BoardSiteView, { type: "wonder" }> =>
           site.type === "wonder" && site.ownerId === playerId
@@ -5504,10 +5891,14 @@ function meetsWonderRequirement(
     case "great_wall_marker":
     case "great_bridge_marker":
     case "lighthouse_marker":
-      return getVertex(state, site.vertexId).building?.ownerId === playerId;
+      return getWonderMarkerVertexIds(site).some(
+        (vertexId) => getVertex(state, vertexId).building?.ownerId === playerId
+      );
     case "city_at_port_with_long_route":
-      return player.cities.some((vertexId) => getVertex(state, vertexId).portType !== null) &&
-        calculateLongestTradeRoute(state, playerId) >= 5;
+      return (
+        player.cities.some((vertexId) => getVertex(state, vertexId).portType !== null) &&
+        calculateLongestTradeRoute(state, playerId) >= 5
+      );
     case "two_cities":
       return player.cities.length >= 2;
     case "city_and_six_vp":
@@ -5563,7 +5954,7 @@ function canRobberOccupyTile(state: GameState, tileId: string): boolean {
     return !(state.board.sites ?? []).some(
       (site) =>
         site.type === "village" &&
-        (site.edgeId ? tile.edgeIds.includes(site.edgeId) : tile.vertexIds.includes(site.vertexId))
+        (tile.vertexIds.includes(site.vertexId) || (!!site.edgeId && tile.edgeIds.includes(site.edgeId)))
     );
   }
   return true;
@@ -5584,12 +5975,36 @@ function isVillageIslandVertex(state: GameState, vertexId: string): boolean {
 }
 
 function hasWonderStartBlockMarker(state: GameState, vertexId: string): boolean {
-  return (state.board.scenarioMarkers ?? []).some(
-    (marker) => marker.type === "wonder_block" && marker.vertexId === vertexId
+  if (
+    (state.board.scenarioMarkers ?? []).some(
+      (marker) => marker.type === "wonder_block" && marker.vertexId === vertexId
+    )
+  ) {
+    return true;
+  }
+
+  return (state.board.sites ?? []).some(
+    (site) =>
+      site.type === "wonder" &&
+      ((site.markerVertexIds?.includes(vertexId) ?? false) ||
+        ((site.requirementId === "great_wall_marker" ||
+          site.requirementId === "great_bridge_marker" ||
+          site.requirementId === "lighthouse_marker") &&
+          site.vertexId === vertexId))
   );
 }
 
-function isInitialSettlementVertexAllowed(state: GameState, vertexId: string): boolean {
+interface InitialSettlementCheckContext {
+  tileRegionMap?: Map<string, string>;
+  preferredRegionIds?: ReadonlySet<string>;
+  preferredIslandIds?: ReadonlySet<string>;
+}
+
+function isInitialSettlementVertexAllowed(
+  state: GameState,
+  vertexId: string,
+  context?: InitialSettlementCheckContext
+): boolean {
   const islandId = getVertex(state, vertexId).islandId;
   if (!islandId) {
     return false;
@@ -5599,14 +6014,29 @@ function isInitialSettlementVertexAllowed(state: GameState, vertexId: string): b
     return true;
   }
 
+  if (state.gameConfig.scenarioId === "seafarers.fog_islands") {
+    return true;
+  }
+
   if (state.gameConfig.scenarioId === "seafarers.through_the_desert") {
-    const regionId = getScenarioRewardRegionId(state, vertexId);
-    return !!regionId && getPreferredSetupRegionIds(state, 1).includes(regionId);
+    const regionId = getThroughTheDesertRegionId(state, vertexId, context?.tileRegionMap);
+    if (!regionId) {
+      return false;
+    }
+    if (context?.preferredRegionIds) {
+      return context.preferredRegionIds.has(regionId);
+    }
+    return getPreferredSetupRegionIds(state, 1, context?.tileRegionMap).includes(regionId);
   }
 
   const homeIslandCount = getSeafarersHomeIslandCount(state.gameConfig.scenarioId);
-  if (homeIslandCount > 0 && !getPreferredSetupIslandIds(state, homeIslandCount).includes(islandId)) {
-    return false;
+  if (homeIslandCount > 0) {
+    const allowed = context?.preferredIslandIds
+      ? context.preferredIslandIds.has(islandId)
+      : getPreferredSetupIslandIds(state, homeIslandCount).includes(islandId);
+    if (!allowed) {
+      return false;
+    }
   }
 
   switch (state.gameConfig.scenarioId) {
@@ -5637,6 +6067,7 @@ function isPirateIslandsSettlementVertexAllowed(state: GameState, playerId: stri
 }
 
 function getPreferredSetupIslandIds(state: GameState, count: number): string[] {
+  const vertexById = new Map(state.board.vertices.map((vertex) => [vertex.id, vertex]));
   const islandStats = new Map<
     string,
     {
@@ -5648,13 +6079,17 @@ function getPreferredSetupIslandIds(state: GameState, count: number): string[] {
   >();
 
   for (const tile of state.board.tiles) {
-    if (tile.terrain === "sea" || tile.kind === "sea") {
+    if (tile.terrain === "sea" || tile.kind === "sea" || tile.hidden) {
       continue;
     }
-    const islandId =
-      tile.vertexIds
-        .map((vertexId) => getVertex(state, vertexId).islandId)
-        .find((value): value is string => !!value) ?? null;
+    let islandId: string | null = null;
+    for (const vertexId of tile.vertexIds) {
+      const candidate = vertexById.get(vertexId)?.islandId ?? null;
+      if (candidate) {
+        islandId = candidate;
+        break;
+      }
+    }
     if (!islandId) {
       continue;
     }
@@ -5690,7 +6125,18 @@ function getPreferredSetupIslandIds(state: GameState, count: number): string[] {
     .map((island) => island.id);
 }
 
-function getPreferredSetupRegionIds(state: GameState, count: number): string[] {
+function getPreferredSetupRegionIds(
+  state: GameState,
+  count: number,
+  precomputedTileRegions?: Map<string, string>
+): string[] {
+  const isThroughTheDesert = state.gameConfig.scenarioId === "seafarers.through_the_desert";
+  const tileRegionMap = isThroughTheDesert
+    ? (precomputedTileRegions ?? computeThroughTheDesertTileRegions(state))
+    : null;
+  const vertexById = isThroughTheDesert
+    ? null
+    : new Map(state.board.vertices.map((vertex) => [vertex.id, vertex]));
   const regionStats = new Map<
     string,
     {
@@ -5702,13 +6148,21 @@ function getPreferredSetupRegionIds(state: GameState, count: number): string[] {
   >();
 
   for (const tile of state.board.tiles) {
-    if (tile.terrain === "sea" || tile.kind === "sea") {
+    if (tile.terrain === "sea" || tile.kind === "sea" || tile.hidden) {
       continue;
     }
-    const regionId =
-      tile.vertexIds
-        .map((vertexId) => getScenarioRewardRegionId(state, vertexId))
-        .find((value): value is string => !!value) ?? null;
+    let regionId: string | null = null;
+    if (tileRegionMap) {
+      regionId = tileRegionMap.get(tile.id) ?? null;
+    } else if (vertexById) {
+      for (const vertexId of tile.vertexIds) {
+        const candidate = vertexById.get(vertexId)?.islandId ?? null;
+        if (candidate) {
+          regionId = candidate;
+          break;
+        }
+      }
+    }
     if (!regionId) {
       continue;
     }
@@ -6144,9 +6598,7 @@ function getShipComponentLockedByVillageTradeEdgeIds(
   const villageSites = (state.board.sites ?? []).filter(
     (site): site is Extract<BoardSiteView, { type: "village" }> =>
       site.type === "village" &&
-      (site.edgeId
-        ? shipComponent.has(site.edgeId)
-        : getVertex(state, site.vertexId).edgeIds.some((candidateEdgeId) => shipComponent.has(candidateEdgeId)))
+      getVertex(state, site.vertexId).edgeIds.some((candidateEdgeId) => shipComponent.has(candidateEdgeId))
   );
   for (const buildingVertexId of buildingVertexIds) {
     for (const site of villageSites) {
@@ -6172,27 +6624,6 @@ function collectVillageTradeLockedPathEdgeIds(
   site: Extract<BoardSiteView, { type: "village" }>
 ): Set<string> {
   const lockedEdgeIds = new Set<string>();
-  if (site.edgeId) {
-    const siteEdge = getEdge(state, site.edgeId);
-    for (const targetVertexId of siteEdge.vertexIds) {
-      const paths = findShipPathsBetweenVertices(
-        state,
-        playerId,
-        shipComponent,
-        buildingVertexId,
-        targetVertexId,
-        site.edgeId
-      );
-      for (const path of paths) {
-        for (const edgeId of path) {
-          lockedEdgeIds.add(edgeId);
-        }
-        lockedEdgeIds.add(site.edgeId);
-      }
-    }
-    return lockedEdgeIds;
-  }
-
   const paths = findShipPathsBetweenVertices(
     state,
     playerId,
@@ -6227,9 +6658,6 @@ function findShipPathsBetweenVertices(
 
   const walk = (vertexId: string): void => {
     const vertex = getVertex(state, vertexId);
-    if (vertexId !== startVertexId && vertex.building && vertex.building.ownerId !== playerId) {
-      return;
-    }
 
     for (const edgeId of vertex.edgeIds) {
       if (edgeId === excludedEdgeId || usedEdgeIds.has(edgeId) || !shipComponent.has(edgeId)) {
@@ -6335,6 +6763,27 @@ function playerHasCapturedOwnFortress(state: GameState, playerId: string): boole
       site.captured &&
       site.fortressColor === player.color
   );
+}
+
+function areAllPirateFortressesCaptured(state: GameState): boolean {
+  const fortresses = (state.board.sites ?? []).filter((site) => site.type === "fortress");
+  return fortresses.length > 0 && fortresses.every((site) => site.captured);
+}
+
+function getMaxBoardSettlements(state: GameState, playerId: string): number {
+  if (
+    state.gameConfig.scenarioId === "seafarers.pirate_islands" &&
+    !playerHasCapturedOwnFortress(state, playerId)
+  ) {
+    const player = getPlayer(state, playerId);
+    const hasOwnFortressOnBoard = (state.board.sites ?? []).some(
+      (site) => site.type === "fortress" && site.fortressColor === player.color
+    );
+    if (hasOwnFortressOnBoard) {
+      return 4;
+    }
+  }
+  return 5;
 }
 
 function getVictoryPoints(state: GameState, playerId: string): number {
@@ -6493,6 +6942,27 @@ function getOpenTradeRecipientIds(state: GameState, trade: InternalTradeOffer): 
     .map((player) => player.id);
 }
 
+function cloneBoardSite(site: BoardSiteView): BoardSiteView {
+  if (site.type === "wonder") {
+    return {
+      ...site,
+      buildCost: cloneResourceMap(site.buildCost),
+      ...(site.markerVertexIds ? { markerVertexIds: [...site.markerVertexIds] } : {})
+    };
+  }
+  return { ...site };
+}
+
+function cloneScenarioMarker(marker: ScenarioMarkerView): ScenarioMarkerView {
+  if (marker.type === "island_reward") {
+    return {
+      ...marker,
+      ...(marker.claimedByPlayerIds ? { claimedByPlayerIds: [...marker.claimedByPlayerIds] } : {})
+    };
+  }
+  return { ...marker };
+}
+
 function cloneBoard(board: GeneratedBoard): GeneratedBoard {
   return {
     tiles: board.tiles.map((tile) => ({
@@ -6506,7 +6976,7 @@ function cloneBoard(board: GeneratedBoard): GeneratedBoard {
       edgeIds: [...vertex.edgeIds],
       adjacentVertexIds: [...vertex.adjacentVertexIds],
       building: vertex.building ? { ...vertex.building } : null,
-      site: vertex.site ? { ...vertex.site } : null
+      site: vertex.site ? cloneBoardSite(vertex.site) : null
     })),
     edges: board.edges.map((edge) => ({
       ...edge,
@@ -6517,8 +6987,8 @@ function cloneBoard(board: GeneratedBoard): GeneratedBoard {
       ...port,
       vertexIds: [...port.vertexIds] as [string, string]
     })),
-    sites: board.sites.map((site) => ({ ...site })),
-    scenarioMarkers: board.scenarioMarkers.map((marker) => ({ ...marker }))
+    sites: board.sites.map(cloneBoardSite),
+    scenarioMarkers: board.scenarioMarkers.map(cloneScenarioMarker)
   };
 }
 
@@ -6559,7 +7029,8 @@ function cloneState(state: GameState): GameState {
       harborTokens: [...player.harborTokens],
       homeIslandIds: [...player.homeIslandIds],
       homeRegionIds: [...player.homeRegionIds],
-      rewardedRegionIds: [...player.rewardedRegionIds]
+      rewardedRegionIds: [...player.rewardedRegionIds],
+      claimedVillageIds: [...(player.claimedVillageIds ?? [])]
     })),
     bank: cloneResourceMap(state.bank),
     developmentDeck: state.developmentDeck.map((card) => ({ ...card })),

@@ -505,24 +505,34 @@ function applyTileContents(
       throw new Error(`Beginner setup is not available for ${layout.boardSize}.`);
     }
 
+    let robberPlaced = false;
     tiles.forEach((tile, index) => {
       const content = layout.beginnerLayout![index]!;
       tile.resource = content.resource;
       tile.terrain = content.resource;
       tile.token = content.token;
-      tile.robber = content.resource === "desert";
+      const shouldPlaceRobber = content.resource === "desert" && !robberPlaced;
+      tile.robber = shouldPlaceRobber;
+      if (shouldPlaceRobber) {
+        robberPlaced = true;
+      }
     });
     return;
   }
 
   const assignedResources = rng.shuffle(layout.resources);
   const tileByCoord = new Map<string, TileView>();
+  let robberPlaced = false;
   tiles.forEach((tile, index) => {
     const resource = assignedResources[index]!;
     tile.resource = resource;
     tile.terrain = resource;
     tile.token = null;
-    tile.robber = resource === "desert";
+    const shouldPlaceRobber = resource === "desert" && !robberPlaced;
+    tile.robber = shouldPlaceRobber;
+    if (shouldPlaceRobber) {
+      robberPlaced = true;
+    }
     tileByCoord.set(toCoordKey(tile.q, tile.r), tile);
   });
 
