@@ -2927,3 +2927,32 @@ function getVertexNumberToken(
     .find((candidate) => candidate && candidate.token !== null && candidate.terrain !== "sea");
   return tile?.token ?? null;
 }
+
+export interface SeafarersInitialPlacement {
+  color: PlayerColor;
+  settlementVertexId: string;
+  shipEdgeId: string;
+}
+
+export function getSeafarersPirateSafeHexCoord(_input: {
+  scenarioId: ScenarioId;
+  boardSize: BoardSize;
+  playerCount: number;
+  layoutMode: LayoutMode;
+}): string | null {
+  return null;
+}
+
+export function getSeafarersInitialPlacements(
+  _input: {
+    scenarioId: ScenarioId;
+    boardSize: BoardSize;
+    playerCount: number;
+    layoutMode: LayoutMode;
+  },
+  _tiles: TileView[],
+  _vertices: VertexView[],
+  _edges: EdgeView[]
+): SeafarersInitialPlacement[] {
+  return [];
+}
