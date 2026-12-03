@@ -5,7 +5,8 @@ import type {
   Resource,
   ResourceMap,
   RouteBuildType,
-  TileTerrain
+  TileTerrain,
+  WonderId
 } from "@hexagonia/shared";
 
 export interface ActionHandlerSet<TState> {
@@ -47,9 +48,14 @@ export interface ActionHandlerSet<TState> {
   ): void;
   handleStealOnSeven(state: TState, playerId: string, targetPlayerId: string): void;
   handleChooseGoldResource(state: TState, playerId: string, resources: Resource[]): void;
-  handlePlacePortToken(state: TState, playerId: string, vertexId: string, portType: PortType): void;
-  handleClaimWonder(state: TState, playerId: string, vertexId: string): void;
-  handleBuildWonderLevel(state: TState, playerId: string, vertexId: string): void;
+  handlePlacePortToken(
+    state: TState,
+    playerId: string,
+    target: { edgeId?: string; vertexId?: string },
+    portType: PortType
+  ): void;
+  handleClaimWonder(state: TState, playerId: string, target: { wonderId?: WonderId; vertexId?: string }): void;
+  handleBuildWonderLevel(state: TState, playerId: string, target: { wonderId?: WonderId; vertexId?: string }): void;
   handleAttackFortress(state: TState, playerId: string, vertexId: string): void;
   handleCreateTradeOffer(
     state: TState,
@@ -211,13 +217,27 @@ export function applyDevelopmentAction<TState>(
       handlers.handleChooseGoldResource(state, playerId, action.resources);
       return true;
     case "place_port_token":
-      handlers.handlePlacePortToken(state, playerId, action.vertexId, action.portType);
+      handlers.handlePlacePortToken(
+        state,
+        playerId,
+        {
+          ...(action.edgeId !== undefined ? { edgeId: action.edgeId } : {}),
+          ...(action.vertexId !== undefined ? { vertexId: action.vertexId } : {})
+        },
+        action.portType
+      );
       return true;
     case "claim_wonder":
-      handlers.handleClaimWonder(state, playerId, action.vertexId);
+      handlers.handleClaimWonder(state, playerId, {
+        ...(action.wonderId !== undefined ? { wonderId: action.wonderId } : {}),
+        ...(action.vertexId !== undefined ? { vertexId: action.vertexId } : {})
+      });
       return true;
     case "build_wonder_level":
-      handlers.handleBuildWonderLevel(state, playerId, action.vertexId);
+      handlers.handleBuildWonderLevel(state, playerId, {
+        ...(action.wonderId !== undefined ? { wonderId: action.wonderId } : {}),
+        ...(action.vertexId !== undefined ? { vertexId: action.vertexId } : {})
+      });
       return true;
     case "attack_fortress":
       handlers.handleAttackFortress(state, playerId, action.vertexId);

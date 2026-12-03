@@ -124,7 +124,9 @@ export type WonderSiteView = BaseBoardSiteView & {
   requirementId: WonderRequirementId;
   buildCost: ResourceMap;
   progress: number;
+  maxProgress?: number;
   claimed: boolean;
+  markerVertexIds?: string[];
 };
 
 export type LandingSiteView = BaseBoardSiteView & {
@@ -168,6 +170,7 @@ export type IslandRewardScenarioMarkerView = {
   regionId: string;
   rewardPoints: 1 | 2;
   claimedByPlayerId?: string | null;
+  claimedByPlayerIds?: string[];
 };
 
 export type WonderBlockScenarioMarkerView = {
@@ -176,6 +179,7 @@ export type WonderBlockScenarioMarkerView = {
   vertexId: string;
   scenarioId: "seafarers.wonders_of_catan";
   marker: "x" | "!";
+  wonderId?: WonderId;
 };
 
 export type ScenarioSetupTilePoolEntry = {
@@ -312,6 +316,7 @@ export interface PlayerView extends PlayerSummary {
   harborTokens?: PortType[];
   wonderProgress?: number;
   routeLength?: number;
+  hasMovedShipThisTurn?: boolean;
 }
 
 export interface TradeOfferView {
@@ -361,6 +366,7 @@ export interface AllowedMoves {
   roadEdgeIds: string[];
   shipEdgeIds: string[];
   movableShipEdgeIds: string[];
+  movableShipTargets: Record<string, string[]>;
   freeRoadEdgeIds: string[];
   freeRouteOptions: RoutePlacementOption[];
   robberMoveOptions: RobberMoveOption[];
@@ -373,9 +379,12 @@ export interface AllowedMoves {
   declineableTradeOfferIds: string[];
   withdrawableTradeOfferIds: string[];
   goldResourceChoiceCount: number;
-  goldResourceChoiceSource: "gold_tile" | "pirate_fleet_reward" | null;
+  goldResourceChoiceSource: "gold_tile" | "pirate_fleet_reward" | "setup_gold" | "fog_gold" | null;
   placeablePortVertexIds: string[];
+  placeablePortEdgeIds: string[];
   wonderVertexIds: string[];
+  claimableWonderIds: WonderId[];
+  buildableWonderIds: WonderId[];
   fortressVertexIds: string[];
 }
 
@@ -542,16 +551,19 @@ export type ActionIntent =
     }
   | {
       type: "place_port_token";
-      vertexId: string;
+      edgeId?: string;
+      vertexId?: string;
       portType: PortType;
     }
   | {
       type: "claim_wonder";
-      vertexId: string;
+      wonderId?: WonderId;
+      vertexId?: string;
     }
   | {
       type: "build_wonder_level";
-      vertexId: string;
+      wonderId?: WonderId;
+      vertexId?: string;
     }
   | {
       type: "attack_fortress";

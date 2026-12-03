@@ -6,7 +6,9 @@ import type {
   PlayerColor,
   RouteBuildType,
   Resource,
-  ResourceMap
+  ResourceMap,
+  TileTerrain,
+  WonderId
 } from "./game.js";
 
 export interface StartingPlayerRollRound {
@@ -138,12 +140,22 @@ export type MatchEvent =
     >
   | BaseMatchEvent<"pirate_seven_stolen", { targetPlayerId: string }>
   | BaseMatchEvent<"warship_converted", { edgeId: string }>
+  | BaseMatchEvent<
+      "fog_tile_revealed",
+      {
+        tileId: string;
+        terrain: TileTerrain;
+        token: number | null;
+        grantedResource: Resource | null;
+        goldChoicePending: boolean;
+      }
+    >
   | BaseMatchEvent<"gold_resource_chosen", { resources: Resource[] }>
   | BaseMatchEvent<"scenario_setup_completed", { scenarioId: "seafarers.new_world" }>
-  | BaseMatchEvent<"harbor_token_placed", { vertexId: string; portType: PortType }>
+  | BaseMatchEvent<"harbor_token_placed", { vertexId: string; edgeId?: string; portType: PortType }>
   | BaseMatchEvent<"scenario_reward_claimed", { rewardType: ScenarioRewardType; markerId: string }>
-  | BaseMatchEvent<"wonder_claimed", { vertexId: string }>
-  | BaseMatchEvent<"wonder_level_built", { vertexId: string; level: number }>
+  | BaseMatchEvent<"wonder_claimed", { vertexId: string; wonderId?: WonderId }>
+  | BaseMatchEvent<"wonder_level_built", { vertexId: string; wonderId?: WonderId; level: number }>
   | BaseMatchEvent<"fortress_attacked", { vertexId: string; strength: number; defeated: boolean }>
   | BaseMatchEvent<
       "trade_offered",

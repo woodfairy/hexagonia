@@ -27,7 +27,8 @@ import type {
   TileTerrain,
   TileView,
   TradeOfferView,
-  VertexView
+  VertexView,
+  WonderId
 } from "@hexagonia/shared";
 import {
   BUILD_COSTS,
@@ -2670,9 +2671,10 @@ function handleChooseGoldResource(
 function handlePlacePortToken(
   state: GameState,
   playerId: string,
-  vertexId: string,
+  target: { edgeId?: string; vertexId?: string },
   portType: PortType
 ): void {
+  const vertexId = target.vertexId ?? "";
   ensurePhase(isBuildActionPhase(state.phase));
   ensureCurrentPlayer(state, playerId);
 
@@ -2681,7 +2683,7 @@ function handlePlacePortToken(
   if (tokenIndex === -1) {
     throw new GameRuleError("game.scenario_action_unavailable");
   }
-  if (!getPlaceablePortVertices(state, playerId).includes(vertexId)) {
+  if (!vertexId || !getPlaceablePortVertices(state, playerId).includes(vertexId)) {
     throw new GameRuleError("game.scenario_action_unavailable");
   }
 
@@ -2696,10 +2698,20 @@ function handlePlacePortToken(
   });
 }
 
-function handleClaimWonder(state: GameState, playerId: string, vertexId: string): void {
+function handleClaimWonder(
+  state: GameState,
+  playerId: string,
+  target: { wonderId?: WonderId; vertexId?: string }
+): void {
   ensurePhase(isBuildActionPhase(state.phase));
   ensureCurrentPlayer(state, playerId);
-  const site = getSiteAtVertex(state, vertexId, "wonder");
+  const site =
+    (target.wonderId
+      ? state.board.sites.find(
+          (entry): entry is Extract<BoardSiteView, { type: "wonder" }> =>
+            entry.type === "wonder" && entry.wonderId === target.wonderId
+        )
+      : null) ?? (target.vertexId ? getSiteAtVertex(state, target.vertexId, "wonder") : null);
   if (
     !site ||
     site.ownerId ||
@@ -2717,14 +2729,24 @@ function handleClaimWonder(state: GameState, playerId: string, vertexId: string)
   appendEvent(state, {
     type: "wonder_claimed",
     byPlayerId: playerId,
-    payload: { vertexId }
+    payload: { vertexId: site.vertexId, wonderId: site.wonderId }
   });
 }
 
-function handleBuildWonderLevel(state: GameState, playerId: string, vertexId: string): void {
+function handleBuildWonderLevel(
+  state: GameState,
+  playerId: string,
+  target: { wonderId?: WonderId; vertexId?: string }
+): void {
   ensurePhase(isBuildActionPhase(state.phase));
   ensureCurrentPlayer(state, playerId);
-  const site = getSiteAtVertex(state, vertexId, "wonder");
+  const site =
+    (target.wonderId
+      ? state.board.sites.find(
+          (entry): entry is Extract<BoardSiteView, { type: "wonder" }> =>
+            entry.type === "wonder" && entry.wonderId === target.wonderId
+        )
+      : null) ?? (target.vertexId ? getSiteAtVertex(state, target.vertexId, "wonder") : null);
   if (!site || site.ownerId !== playerId || (site.progress ?? 0) >= 4) {
     throw new GameRuleError("game.wonder_not_owned");
   }
@@ -2740,7 +2762,7 @@ function handleBuildWonderLevel(state: GameState, playerId: string, vertexId: st
   appendEvent(state, {
     type: "wonder_level_built",
     byPlayerId: playerId,
-    payload: { vertexId, level: site.progress }
+    payload: { vertexId: site.vertexId, wonderId: site.wonderId, level: site.progress }
   });
 }
 
@@ -3728,6 +3750,7 @@ function getAllowedMoves(state: GameState, playerId: string): AllowedMoves {
       roadEdgeIds: [],
       shipEdgeIds: [],
       movableShipEdgeIds: [],
+      movableShipTargets: {},
       freeRoadEdgeIds: [],
       freeRouteOptions: [],
       robberMoveOptions: [],
@@ -3742,7 +3765,10 @@ function getAllowedMoves(state: GameState, playerId: string): AllowedMoves {
       goldResourceChoiceCount: 0,
       goldResourceChoiceSource: null,
       placeablePortVertexIds: [],
+      placeablePortEdgeIds: [],
       wonderVertexIds: [],
+      claimableWonderIds: [],
+      buildableWonderIds: [],
       fortressVertexIds: []
     };
   }
@@ -3815,6 +3841,7 @@ function getAllowedMoves(state: GameState, playerId: string): AllowedMoves {
       isCurrentPlayer && isBuildPhase && !hasPendingDevelopmentEffect && !goldLocksOtherActions
         ? getMovableShipEdgeIds(state, playerId)
         : [],
+    movableShipTargets: {},
     freeRoadEdgeIds,
     freeRouteOptions:
       hasPendingDevelopmentEffect && state.pendingDevelopmentEffect?.type === "road_building"
@@ -3877,10 +3904,13 @@ function getAllowedMoves(state: GameState, playerId: string): AllowedMoves {
       isCurrentPlayer && isBuildPhase && !hasPendingDevelopmentEffect && !goldLocksOtherActions
         ? getPlaceablePortVertices(state, playerId)
         : [],
+    placeablePortEdgeIds: [],
     wonderVertexIds:
       isCurrentPlayer && isBuildPhase && !hasPendingDevelopmentEffect && !goldLocksOtherActions
         ? getWonderActionVertices(state, playerId)
         : [],
+    claimableWonderIds: [],
+    buildableWonderIds: [],
     fortressVertexIds:
       isCurrentPlayer && isBuildPhase && !hasPendingDevelopmentEffect && !goldLocksOtherActions
         ? getAttackableFortressVertices(state, playerId)

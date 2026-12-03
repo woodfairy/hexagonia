@@ -38,6 +38,7 @@ export type ScenarioOptionValue = string | number | boolean | null;
 export interface ScenarioOptions {
   victoryPointsToWin?: number;
   newWorldScenarioSetupEnabled?: boolean;
+  friendlyRobber?: boolean;
   [key: string]: ScenarioOptionValue | undefined;
 }
 
@@ -92,7 +93,8 @@ export const DEFAULT_GAME_CONFIG: GameConfig = {
   layoutMode: "official_variable",
   scenarioOptions: {
     victoryPointsToWin: getScenarioCatalogEntry(DEFAULT_BASE_SCENARIO_ID).defaultVictoryPointsToWin,
-    newWorldScenarioSetupEnabled: false
+    newWorldScenarioSetupEnabled: false,
+    friendlyRobber: false
   },
   boardSize: "standard",
   setupMode: "official_variable",
@@ -151,11 +153,13 @@ function normalizeEnabledExpansions(value: unknown): ExpansionId[] {
 
 function normalizeScenarioOptions(
   value: unknown,
-  fallbackVictoryPointsToWin: number
+  fallbackVictoryPointsToWin: number,
+  scenarioId?: ScenarioId
 ): ScenarioOptions {
   const base: ScenarioOptions = {
     victoryPointsToWin: fallbackVictoryPointsToWin,
-    newWorldScenarioSetupEnabled: false
+    newWorldScenarioSetupEnabled: false,
+    friendlyRobber: false
   };
 
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -174,7 +178,9 @@ function normalizeScenarioOptions(
     candidate.victoryPointsToWin,
     fallbackVictoryPointsToWin
   );
-  next.newWorldScenarioSetupEnabled = false;
+  next.newWorldScenarioSetupEnabled =
+    scenarioId === "seafarers.new_world" && candidate.newWorldScenarioSetupEnabled === true;
+  next.friendlyRobber = candidate.friendlyRobber === true;
 
   return next;
 }
@@ -272,7 +278,14 @@ export function normalizeGameConfig(value: unknown): GameConfig {
   };
 
   const enabledExpansions = normalizeEnabledExpansions(candidate.enabledExpansions);
-  const rulesFamily = resolveEffectiveRulesFamily(candidate.rulesFamily, enabledExpansions);
+  const explicitScenario = isScenarioId(candidate.scenarioId)
+    ? getScenarioCatalogEntry(candidate.scenarioId)
+    : null;
+  const rulesFamily = isRulesFamily(candidate.rulesFamily)
+    ? candidate.rulesFamily
+    : explicitScenario
+      ? explicitScenario.rulesFamily
+      : resolveEffectiveRulesFamily(candidate.rulesFamily, enabledExpansions);
   const requestedScenarioId = isScenarioId(candidate.scenarioId)
     ? candidate.scenarioId
     : resolveDefaultScenarioId(rulesFamily, enabledExpansions);
@@ -293,7 +306,8 @@ export function normalizeGameConfig(value: unknown): GameConfig {
     layoutMode,
     scenarioOptions: normalizeScenarioOptions(
       candidate.scenarioOptions,
-      scenario.defaultVictoryPointsToWin
+      scenario.defaultVictoryPointsToWin,
+      scenarioId
     ),
     boardSize: isBoardSize(candidate.boardSize)
       ? candidate.boardSize
@@ -344,18 +358,40 @@ export function createRoomGameConfig(overrides?: Partial<RoomGameConfig>): RoomG
 }
 
 export function mergeGameConfig(base: GameConfig, patch: Partial<GameConfigPatch>): GameConfig {
+  const inferredScenario =
+    patch.scenarioId && isScenarioId(patch.scenarioId)
+      ? getScenarioCatalogEntry(patch.scenarioId)
+      : null;
+  const nextRulesFamily =
+    patch.rulesFamily ??
+    (inferredScenario ? inferredScenario.rulesFamily : base.rulesFamily);
+  const nextEnabledExpansions =
+    patch.enabledExpansions ??
+    (inferredScenario ? [...inferredScenario.enabledExpansions] : base.enabledExpansions);
+  const baseScenario = getScenarioCatalogEntry(base.scenarioId);
+  const mergedScenarioOptions: Partial<ScenarioOptions> = {
+    ...base.scenarioOptions,
+    ...(patch.scenarioOptions ?? {})
+  };
+  if (
+    inferredScenario &&
+    inferredScenario.id !== base.scenarioId &&
+    patch.scenarioOptions?.victoryPointsToWin === undefined &&
+    base.scenarioOptions.victoryPointsToWin === baseScenario.defaultVictoryPointsToWin
+  ) {
+    mergedScenarioOptions.victoryPointsToWin = inferredScenario.defaultVictoryPointsToWin;
+  }
+
   return normalizeGameConfig({
     ...base,
     ...patch,
-    scenarioOptions: {
-      ...base.scenarioOptions,
-      ...(patch.scenarioOptions ?? {})
-    },
+    rulesFamily: nextRulesFamily,
+    scenarioOptions: mergedScenarioOptions,
     startingPlayer: {
       ...base.startingPlayer,
       ...(patch.startingPlayer ?? {})
     },
-    enabledExpansions: patch.enabledExpansions ?? base.enabledExpansions
+    enabledExpansions: nextEnabledExpansions
   });
 }
 
@@ -363,18 +399,40 @@ export function mergeRoomGameConfig(
   base: RoomGameConfig,
   patch: Partial<RoomGameConfigPatch>
 ): RoomGameConfig {
+  const inferredScenario =
+    patch.scenarioId && isScenarioId(patch.scenarioId)
+      ? getScenarioCatalogEntry(patch.scenarioId)
+      : null;
+  const nextRulesFamily =
+    patch.rulesFamily ??
+    (inferredScenario ? inferredScenario.rulesFamily : base.rulesFamily);
+  const nextEnabledExpansions =
+    patch.enabledExpansions ??
+    (inferredScenario ? [...inferredScenario.enabledExpansions] : base.enabledExpansions);
+  const baseScenario = getScenarioCatalogEntry(base.scenarioId);
+  const mergedScenarioOptions: Partial<ScenarioOptions> = {
+    ...base.scenarioOptions,
+    ...(patch.scenarioOptions ?? {})
+  };
+  if (
+    inferredScenario &&
+    inferredScenario.id !== base.scenarioId &&
+    patch.scenarioOptions?.victoryPointsToWin === undefined &&
+    base.scenarioOptions.victoryPointsToWin === baseScenario.defaultVictoryPointsToWin
+  ) {
+    mergedScenarioOptions.victoryPointsToWin = inferredScenario.defaultVictoryPointsToWin;
+  }
+
   return normalizeRoomGameConfig({
     ...base,
     ...patch,
-    scenarioOptions: {
-      ...base.scenarioOptions,
-      ...(patch.scenarioOptions ?? {})
-    },
+    rulesFamily: nextRulesFamily,
+    scenarioOptions: mergedScenarioOptions,
     startingPlayer: {
       ...base.startingPlayer,
       ...(patch.startingPlayer ?? {})
     },
-    enabledExpansions: patch.enabledExpansions ?? base.enabledExpansions
+    enabledExpansions: nextEnabledExpansions
   });
 }
 
@@ -386,9 +444,18 @@ export function getScenarioVictoryPointsToWin(gameConfig: GameConfig): number {
 }
 
 export function isNewWorldScenarioSetupEnabled(
-  _gameConfig: Pick<GameConfig, "scenarioId" | "scenarioOptions">
+  gameConfig: Pick<GameConfig, "scenarioId" | "scenarioOptions">
 ): boolean {
-  return false;
+  return (
+    gameConfig.scenarioId === "seafarers.new_world" &&
+    gameConfig.scenarioOptions.newWorldScenarioSetupEnabled === true
+  );
+}
+
+export function isFriendlyRobberEnabled(
+  gameConfig: Pick<GameConfig, "scenarioOptions">
+): boolean {
+  return gameConfig.scenarioOptions.friendlyRobber === true;
 }
 
 export function sanitizeRoomGameConfig(
@@ -436,12 +503,13 @@ export function sanitizeRoomGameConfig(
     layoutMode,
     scenarioOptions: normalizeScenarioOptions(
       normalized.scenarioOptions,
-      scenario.defaultVictoryPointsToWin
+      scenario.defaultVictoryPointsToWin,
+      scenarioId
     ),
     boardSize,
     setupMode,
     turnRule:
-      scenario.rulesFamily === "seafarers"
+      normalized.rulesPreset === "standard" && scenario.rulesFamily === "seafarers"
         ? getScenarioDefaultTurnRule(scenarioId, effectivePlayerCount)
         : normalized.turnRule,
     enabledExpansions: [...scenario.enabledExpansions],
@@ -482,7 +550,8 @@ export function resolveOfficialGameConfig(
     layoutMode: getScenarioDefaultLayoutMode(scenarioId, effectivePlayerCount),
     scenarioOptions: {
       victoryPointsToWin: scenario.defaultVictoryPointsToWin,
-      newWorldScenarioSetupEnabled: false
+      newWorldScenarioSetupEnabled: false,
+      friendlyRobber: false
     },
     boardSize,
     setupMode: "official_variable",
