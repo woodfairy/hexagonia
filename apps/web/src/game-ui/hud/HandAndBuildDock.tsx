@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactElement } from "react";
+import { memo, type CSSProperties, type ReactElement } from "react";
 import {
   BUILD_COSTS,
   DEVELOPMENT_CARD_TYPES,
@@ -101,7 +101,7 @@ interface GroupedDevStack {
   blockedReason: "fresh" | "turn_limit" | "no_road_target" | "passive" | "scenario" | null;
 }
 
-export function HandAndBuildDock({ snapshot }: HandAndBuildDockProps): ReactElement | null {
+export const HandAndBuildDock = memo(function HandAndBuildDock({ snapshot }: HandAndBuildDockProps): ReactElement | null {
   const { t } = useI18n();
   const activeTool = useStore(hudStore, (s) => s.activeTool);
   const selectedShipEdgeId = useStore(hudStore, (s) => s.selectedShipEdgeId);
@@ -638,4 +638,4 @@ export function HandAndBuildDock({ snapshot }: HandAndBuildDockProps): ReactElem
       ) : null}
     </>
   );
-}
+});

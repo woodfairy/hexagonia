@@ -135,10 +135,9 @@ export function GameShell() {
             alignItems: "center",
             padding: "8px 14px",
             borderRadius: "var(--radius-md)",
-            background: "var(--wood-glass-strong)",
+            background: "var(--wood-darkest)",
             border: "var(--border-brass)",
-            boxShadow: "var(--shadow-panel)",
-            backdropFilter: "blur(10px)"
+            boxShadow: "var(--shadow-panel)"
           }}
         >
           <span style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "var(--brass-bright)", fontFamily: "var(--font-display)", fontWeight: 700, letterSpacing: "0.04em" }}>

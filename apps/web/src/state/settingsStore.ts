@@ -30,16 +30,23 @@ function detectDefaultQuality(): QualityTier {
   if (typeof window === "undefined") {
     return "high";
   }
-  const cores = navigator.hardwareConcurrency ?? 4;
-  const dpr = window.devicePixelRatio ?? 1;
-  const isMobile = window.innerWidth < 820;
+  if (typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    return "low";
+  }
+  const nav = navigator as Navigator & { deviceMemory?: number };
+  const cores = nav.hardwareConcurrency ?? 4;
+  const memoryGb = nav.deviceMemory ?? 8;
+  const isCoarsePointer =
+    typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
+  const isMobile = window.innerWidth < 860 || isCoarsePointer;
+
+  if (memoryGb <= 4 || cores <= 4) {
+    return isMobile ? "low" : "medium";
+  }
   if (isMobile) {
-    return cores >= 6 ? "medium" : "low";
+    return cores >= 8 && memoryGb >= 6 ? "medium" : "low";
   }
-  if (cores >= 8 && dpr >= 1.5) {
-    return "high";
-  }
-  return cores >= 4 ? "high" : "medium";
+  return cores >= 8 ? "high" : "medium";
 }
 
 function clamp01(value: unknown, fallback: number): number {

@@ -39,13 +39,11 @@
 /* Carved Walnut Wood Surface */
 .hex-wood-panel {
   background:
-    radial-gradient(circle at 16% 0%, rgba(var(--wada-naples-rgb), 0.11), transparent 54%),
-    linear-gradient(168deg, var(--wood-glass-strong) 0%, var(--wood-glass) 58%, rgba(var(--wada-indigo-rgb), 0.92) 100%);
+    radial-gradient(circle at 16% 0%, rgba(var(--wada-naples-rgb), 0.12), transparent 54%),
+    linear-gradient(168deg, rgba(var(--wada-tyrian-rgb), 0.94) 0%, rgba(var(--wada-indigo-rgb), 0.96) 58%, rgba(var(--wada-indigo-rgb), 0.98) 100%);
   border: var(--border-brass);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-panel);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
   color: var(--text-light);
 }
 
@@ -878,8 +876,7 @@
 }
 
 .hex-room-card-badges .hex-pill {
-  background: rgba(var(--wada-indigo-rgb), 0.82);
-  backdrop-filter: blur(6px);
+  background: rgba(var(--wada-indigo-rgb), 0.9);
 }
 
 .hex-room-card-body {
@@ -1581,9 +1578,7 @@
     max(16px, var(--safe-right))
     max(16px, var(--safe-bottom))
     max(16px, var(--safe-left));
-  background: radial-gradient(circle at 50% 42%, rgba(var(--wada-naples-rgb), 0.16), rgba(var(--wada-indigo-rgb), 0.56) 72%);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  background: radial-gradient(circle at 50% 42%, rgba(var(--wada-naples-rgb), 0.16), rgba(var(--wada-indigo-rgb), 0.68) 72%);
 }
 
 .hex-victory-card {
@@ -1742,9 +1737,7 @@
     max(14px, var(--safe-right))
     max(14px, var(--safe-bottom))
     max(14px, var(--safe-left));
-  background: rgba(var(--wada-indigo-rgb), 0.56);
-  backdrop-filter: blur(5px);
-  -webkit-backdrop-filter: blur(5px);
+  background: rgba(var(--wada-indigo-rgb), 0.68);
 }
 
 .hex-modal-dialog {

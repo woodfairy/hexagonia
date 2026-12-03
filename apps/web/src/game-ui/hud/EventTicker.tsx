@@ -1,4 +1,4 @@
-import { useMemo, type ReactElement } from "react";
+import { memo, useMemo, type ReactElement } from "react";
 import type { MatchEvent, MatchSnapshot } from "@hexagonia/shared";
 import { CloseIcon, WarningIcon } from "../../art/PieceIcons";
 import { playSfx } from "../../audio/soundEngine";
@@ -10,7 +10,7 @@ export interface EventTickerProps {
   snapshot: MatchSnapshot;
 }
 
-export function EventTicker({ snapshot }: EventTickerProps): ReactElement {
+export const EventTicker = memo(function EventTicker({ snapshot }: EventTickerProps): ReactElement {
   const { t, formatEvent, formatError } = useI18n();
   const ticker = useStore(matchStore, (s) => s.ticker);
   const errorNotice = useStore(matchStore, (s) => s.errorNotice);
@@ -79,4 +79,4 @@ export function EventTicker({ snapshot }: EventTickerProps): ReactElement {
       ) : null}
     </>
   );
-}
+});

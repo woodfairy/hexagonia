@@ -5,6 +5,11 @@ import {
   PLAYER_PALETTES,
   type PieceFactoryContract
 } from "../artSpec";
+import {
+  bakeStaticSubtree,
+  cloneBakedTemplate,
+  createBatchMaterialPool
+} from "../core/geometryBatcher";
 import { WADA, wadaRgba } from "../../theme/wadaPalette";
 
 type GhostKind = "road" | "ship" | "settlement" | "city" | "port" | "fortress" | "wonder";
@@ -358,12 +363,16 @@ export function createPieceFactory(): PieceFactoryContract {
   const trackedGeometries: THREE.BufferGeometry[] = [];
   const trackedMaterials: THREE.Material[] = [];
   const trackedTextures: THREE.Texture[] = [];
+  const batchPool = createBatchMaterialPool();
+  const templateCache = new Map<string, THREE.Group>();
 
   const trackGeo = <T extends THREE.BufferGeometry>(geo: T): T => {
+    geo.userData.shared = true;
     trackedGeometries.push(geo);
     return geo;
   };
   const trackMat = <T extends THREE.Material>(mat: T): T => {
+    mat.userData.shared = true;
     trackedMaterials.push(mat);
     return mat;
   };
@@ -1341,6 +1350,19 @@ export function createPieceFactory(): PieceFactoryContract {
     return group;
   };
 
+  const getOrBakeTemplate = (cacheKey: string, buildFn: () => THREE.Group): THREE.Group => {
+    let tpl = templateCache.get(cacheKey);
+    if (!tpl) {
+      tpl = bakeStaticSubtree(buildFn(), batchPool, {
+        markGeometryShared: true,
+        freezeMatrices: true,
+        trackedGeometries
+      });
+      templateCache.set(cacheKey, tpl);
+    }
+    return cloneBakedTemplate(tpl);
+  };
+
   const dispose = (): void => {
     for (const geo of trackedGeometries) {
       geo.dispose();
@@ -1357,16 +1379,38 @@ export function createPieceFactory(): PieceFactoryContract {
     }
     trackedTextures.length = 0;
 
+    templateCache.clear();
     playerMatCache.clear();
+    batchPool.dispose();
   };
 
   return {
-    createRoad,
-    createSettlement,
-    createCity,
-    createShip,
-    createWarship,
-    createPlacementGhost,
+    createRoad(color: PlayerColor, length: number): THREE.Group {
+      const qLen = Math.round(length * 20) / 20;
+      return getOrBakeTemplate(`road:${color}:${qLen}`, () => createRoad(color, qLen));
+    },
+    createSettlement(color: PlayerColor): THREE.Group {
+      return getOrBakeTemplate(`settlement:${color}`, () => createSettlement(color));
+    },
+    createCity(color: PlayerColor): THREE.Group {
+      return getOrBakeTemplate(`city:${color}`, () => createCity(color));
+    },
+    createShip(color: PlayerColor): THREE.Group {
+      return getOrBakeTemplate(`ship:${color}`, () => createShip(color));
+    },
+    createWarship(color: PlayerColor): THREE.Group {
+      return getOrBakeTemplate(`warship:${color}`, () => createWarship(color));
+    },
+    createPlacementGhost(
+      kind: GhostKind,
+      color: PlayerColor,
+      length?: number
+    ): THREE.Group {
+      const qLen = length !== undefined ? Math.round(length * 20) / 20 : 0;
+      return getOrBakeTemplate(`ghost:${kind}:${color}:${qLen}`, () =>
+        createPlacementGhost(kind, color, length)
+      );
+    },
     dispose
   };
 }

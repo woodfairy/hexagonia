@@ -259,6 +259,9 @@ export interface QualityProfile {
   maxPixelRatio: number;
   shadowMapSize: number;
   shadowsEnabled: boolean;
+  softShadows: boolean;
+  envMapEnabled: boolean;
+  shaderDetailLevel: 0 | 1 | 2;
   oceanSubdivisions: number;
   treeDensityScale: number;
   ambientParticles: boolean;
@@ -270,35 +273,47 @@ export const QUALITY_PROFILES: Record<QualityTier, QualityProfile> = {
     maxPixelRatio: 1.0,
     shadowMapSize: 512,
     shadowsEnabled: false,
-    oceanSubdivisions: 32,
-    treeDensityScale: 0.55,
+    softShadows: false,
+    envMapEnabled: false,
+    shaderDetailLevel: 0,
+    oceanSubdivisions: 16,
+    treeDensityScale: 0.5,
     ambientParticles: false,
     antialias: false
   },
   medium: {
-    maxPixelRatio: 1.5,
+    maxPixelRatio: 1.25,
     shadowMapSize: 1024,
     shadowsEnabled: true,
-    oceanSubdivisions: 64,
-    treeDensityScale: 0.78,
+    softShadows: false,
+    envMapEnabled: true,
+    shaderDetailLevel: 1,
+    oceanSubdivisions: 28,
+    treeDensityScale: 0.75,
     ambientParticles: true,
-    antialias: true
+    antialias: false
   },
   high: {
-    maxPixelRatio: 2.0,
-    shadowMapSize: 2048,
+    maxPixelRatio: 1.5,
+    shadowMapSize: 1536,
     shadowsEnabled: true,
-    oceanSubdivisions: 96,
+    softShadows: true,
+    envMapEnabled: true,
+    shaderDetailLevel: 2,
+    oceanSubdivisions: 48,
     treeDensityScale: 1.0,
     ambientParticles: true,
     antialias: true
   },
   ultra: {
     maxPixelRatio: 2.0,
-    shadowMapSize: 4096,
+    shadowMapSize: 2048,
     shadowsEnabled: true,
-    oceanSubdivisions: 128,
-    treeDensityScale: 1.2,
+    softShadows: true,
+    envMapEnabled: true,
+    shaderDetailLevel: 2,
+    oceanSubdivisions: 64,
+    treeDensityScale: 1.15,
     ambientParticles: true,
     antialias: true
   }

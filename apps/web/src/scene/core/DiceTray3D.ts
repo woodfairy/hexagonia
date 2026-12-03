@@ -1,5 +1,10 @@
 import * as THREE from "three";
 import { WADA, wadaRgba } from "../../theme/wadaPalette";
+import {
+  bakeStaticSubtree,
+  createBatchMaterialPool,
+  type BatchMaterialPool
+} from "./geometryBatcher";
 
 const DIE_SIZE = 0.88;
 const DIE_HALF = DIE_SIZE * 0.5;
@@ -13,15 +18,24 @@ const Z_AXIS = new THREE.Vector3(0, 0, 1);
 
 // BoxGeometry group indices: 0:+X, 1:-X, 2:+Y, 3:-Y, 4:+Z, 5:-Z
 const BOX_FACE_VALUES: readonly number[] = [3, 4, 1, 6, 2, 5];
+const DIE_ATLAS_COLS = 3;
+const DIE_ATLAS_ROWS = 2;
+const DIE_FACE_CELL = 256;
 
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
 }
 
-function createRoundedDieGeometry(size: number, bevelRadius: number, segments = 4): THREE.BoxGeometry {
+function createRoundedAtlasDieGeometry(
+  size: number,
+  bevelRadius: number,
+  segments = 3
+): THREE.BoxGeometry {
   const geo = new THREE.BoxGeometry(size, size, size, segments, segments, segments);
   const posAttr = geo.getAttribute("position");
   const normAttr = geo.getAttribute("normal");
+  const uvAttr = geo.getAttribute("uv");
+  const indexAttr = geo.getIndex();
   if (!posAttr || !normAttr) {
     return geo;
   }
@@ -52,109 +66,173 @@ function createRoundedDieGeometry(size: number, bevelRadius: number, segments = 
     }
   }
 
+  // Remap each BoxGeometry face group into its 3x2 atlas cell so the entire die renders in 1 draw call
+  if (uvAttr instanceof THREE.BufferAttribute && indexAttr) {
+    const pad = 0.01;
+    const idxArray = indexAttr.array;
+    for (const grp of geo.groups) {
+      const matIdx = grp.materialIndex ?? 0;
+      const faceVal = BOX_FACE_VALUES[matIdx] ?? 1;
+      const cellIdx = faceVal - 1;
+      const col = cellIdx % DIE_ATLAS_COLS;
+      const row = Math.floor(cellIdx / DIE_ATLAS_COLS);
+
+      const visited = new Set<number>();
+      const end = grp.start + grp.count;
+      for (let k = grp.start; k < end; k += 1) {
+        const vi = idxArray[k];
+        if (vi === undefined || visited.has(vi)) {
+          continue;
+        }
+        visited.add(vi);
+        const u0 = uvAttr.getX(vi);
+        const v0 = uvAttr.getY(vi);
+        const uScaled = pad + u0 * (1 - 2 * pad);
+        const vScaled = pad + v0 * (1 - 2 * pad);
+        const u = (col + uScaled) / DIE_ATLAS_COLS;
+        const v = (DIE_ATLAS_ROWS - 1 - row + vScaled) / DIE_ATLAS_ROWS;
+        uvAttr.setXY(vi, u, v);
+      }
+    }
+    uvAttr.needsUpdate = true;
+    geo.clearGroups();
+  }
+
   posAttr.needsUpdate = true;
   normAttr.needsUpdate = true;
   geo.computeBoundingSphere();
   return geo;
 }
 
-function createDieFaceTexture(
+function paintDieFaceCell(
+  ctx: CanvasRenderingContext2D,
   value: number,
-  variant: "ivory" | "amber"
-): THREE.CanvasTexture {
-  const size = 256;
+  variant: "ivory" | "amber",
+  offsetX: number,
+  offsetY: number,
+  size: number
+): void {
+  ctx.save();
+  ctx.translate(offsetX, offsetY);
+
+  // Tactile Sanzo Wada washi-ivory & buff carved bone face gradient
+  const grad = ctx.createRadialGradient(
+    size * 0.42,
+    size * 0.38,
+    12,
+    size * 0.5,
+    size * 0.5,
+    size * 0.72
+  );
+  if (variant === "ivory") {
+    grad.addColorStop(0, WADA.sulpherYellow.hex);
+    grad.addColorStop(0.68, WADA.ivoryBuff.hex);
+    grad.addColorStop(1, WADA.ecru.hex);
+  } else {
+    grad.addColorStop(0, WADA.naplesYellow.hex);
+    grad.addColorStop(0.68, WADA.ivoryBuff.hex);
+    grad.addColorStop(1, WADA.isabellaColor.hex);
+  }
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+
+  // Subtle carved inlay border
+  ctx.strokeStyle =
+    variant === "ivory"
+      ? wadaRgba(WADA.paleRawUmber, 0.24)
+      : wadaRgba(WADA.rawSienna, 0.28);
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.roundRect(18, 18, size - 36, size - 36, 28);
+  ctx.stroke();
+
+  const pipCoords: Record<number, ReadonlyArray<readonly [number, number]>> = {
+    1: [[0.5, 0.5]],
+    2: [
+      [0.29, 0.29],
+      [0.71, 0.71]
+    ],
+    3: [
+      [0.28, 0.28],
+      [0.5, 0.5],
+      [0.72, 0.72]
+    ],
+    4: [
+      [0.29, 0.29],
+      [0.71, 0.29],
+      [0.29, 0.71],
+      [0.71, 0.71]
+    ],
+    5: [
+      [0.28, 0.28],
+      [0.72, 0.28],
+      [0.5, 0.5],
+      [0.28, 0.72],
+      [0.72, 0.72]
+    ],
+    6: [
+      [0.29, 0.26],
+      [0.71, 0.26],
+      [0.29, 0.5],
+      [0.71, 0.5],
+      [0.29, 0.74],
+      [0.71, 0.74]
+    ]
+  };
+
+  const pips = pipCoords[value] ?? pipCoords[1] ?? [];
+  const pipRadius = value === 1 ? 27 : 20;
+  const isCrimsonPip = value === 1 || value === 6;
+
+  for (const [nx, ny] of pips) {
+    const px = nx * size;
+    const py = ny * size;
+
+    // Subtle carved recess highlight underneath pip
+    ctx.fillStyle = wadaRgba(WADA.sulpherYellow, 0.65);
+    ctx.beginPath();
+    ctx.arc(px + 2, py + 2.5, pipRadius + 1.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Recessed pip body (Carmine Red for 1/6, Sumi Black for others)
+    const pipGrad = ctx.createRadialGradient(px - 4, py - 4, 2, px, py, pipRadius);
+    if (isCrimsonPip) {
+      pipGrad.addColorStop(0, WADA.scarlet.hex);
+      pipGrad.addColorStop(0.65, WADA.carmineRed.hex);
+      pipGrad.addColorStop(1, WADA.vandykeRed.hex);
+    } else {
+      pipGrad.addColorStop(0, WADA.slateColor.hex);
+      pipGrad.addColorStop(0.65, WADA.deepIndigo.hex);
+      pipGrad.addColorStop(1, WADA.sumiBlack.hex);
+    }
+    ctx.fillStyle = pipGrad;
+    ctx.beginPath();
+    ctx.arc(px, py, pipRadius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+function createDieAtlasTexture(variant: "ivory" | "amber"): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
-  canvas.width = size;
-  canvas.height = size;
+  canvas.width = DIE_ATLAS_COLS * DIE_FACE_CELL;
+  canvas.height = DIE_ATLAS_ROWS * DIE_FACE_CELL;
   const ctx = canvas.getContext("2d");
 
   if (ctx) {
-    // Tactile Sanzo Wada washi-ivory & buff carved bone face gradient
-    const grad = ctx.createRadialGradient(size * 0.42, size * 0.38, 12, size * 0.5, size * 0.5, size * 0.72);
-    if (variant === "ivory") {
-      grad.addColorStop(0, WADA.sulpherYellow.hex);
-      grad.addColorStop(0.68, WADA.ivoryBuff.hex);
-      grad.addColorStop(1, WADA.ecru.hex);
-    } else {
-      grad.addColorStop(0, WADA.naplesYellow.hex);
-      grad.addColorStop(0.68, WADA.ivoryBuff.hex);
-      grad.addColorStop(1, WADA.isabellaColor.hex);
-    }
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, size, size);
-
-    // Subtle carved inlay border
-    ctx.strokeStyle = variant === "ivory"
-      ? wadaRgba(WADA.paleRawUmber, 0.24)
-      : wadaRgba(WADA.rawSienna, 0.28);
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.roundRect(18, 18, size - 36, size - 36, 28);
-    ctx.stroke();
-
-    const pipCoords: Record<number, ReadonlyArray<readonly [number, number]>> = {
-      1: [[0.5, 0.5]],
-      2: [
-        [0.29, 0.29],
-        [0.71, 0.71]
-      ],
-      3: [
-        [0.28, 0.28],
-        [0.5, 0.5],
-        [0.72, 0.72]
-      ],
-      4: [
-        [0.29, 0.29],
-        [0.71, 0.29],
-        [0.29, 0.71],
-        [0.71, 0.71]
-      ],
-      5: [
-        [0.28, 0.28],
-        [0.72, 0.28],
-        [0.5, 0.5],
-        [0.28, 0.72],
-        [0.72, 0.72]
-      ],
-      6: [
-        [0.29, 0.26],
-        [0.71, 0.26],
-        [0.29, 0.5],
-        [0.71, 0.5],
-        [0.29, 0.74],
-        [0.71, 0.74]
-      ]
-    };
-
-    const pips = pipCoords[value] ?? pipCoords[1] ?? [];
-    const pipRadius = value === 1 ? 27 : 20;
-    const isCrimsonPip = value === 1 || value === 6;
-
-    for (const [nx, ny] of pips) {
-      const px = nx * size;
-      const py = ny * size;
-
-      // Subtle carved recess highlight underneath pip
-      ctx.fillStyle = wadaRgba(WADA.sulpherYellow, 0.65);
-      ctx.beginPath();
-      ctx.arc(px + 2, py + 2.5, pipRadius + 1.5, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Recessed pip body (Carmine Red for 1/6, Sumi Black for others)
-      const pipGrad = ctx.createRadialGradient(px - 4, py - 4, 2, px, py, pipRadius);
-      if (isCrimsonPip) {
-        pipGrad.addColorStop(0, WADA.scarlet.hex);
-        pipGrad.addColorStop(0.65, WADA.carmineRed.hex);
-        pipGrad.addColorStop(1, WADA.vandykeRed.hex);
-      } else {
-        pipGrad.addColorStop(0, WADA.slateColor.hex);
-        pipGrad.addColorStop(0.65, WADA.deepIndigo.hex);
-        pipGrad.addColorStop(1, WADA.sumiBlack.hex);
-      }
-      ctx.fillStyle = pipGrad;
-      ctx.beginPath();
-      ctx.arc(px, py, pipRadius, 0, Math.PI * 2);
-      ctx.fill();
+    for (let val = 1; val <= 6; val += 1) {
+      const cellIdx = val - 1;
+      const col = cellIdx % DIE_ATLAS_COLS;
+      const row = Math.floor(cellIdx / DIE_ATLAS_COLS);
+      paintDieFaceCell(
+        ctx,
+        val,
+        variant,
+        col * DIE_FACE_CELL,
+        row * DIE_FACE_CELL,
+        DIE_FACE_CELL
+      );
     }
   }
 
@@ -173,7 +251,14 @@ function createFeltTexture(): THREE.CanvasTexture {
   const ctx = canvas.getContext("2d");
 
   if (ctx) {
-    const grad = ctx.createRadialGradient(size * 0.5, size * 0.5, 16, size * 0.5, size * 0.5, size * 0.55);
+    const grad = ctx.createRadialGradient(
+      size * 0.5,
+      size * 0.5,
+      16,
+      size * 0.5,
+      size * 0.5,
+      size * 0.55
+    );
     grad.addColorStop(0, WADA.duskyGreen.hex);
     grad.addColorStop(0.75, WADA.deepSlateGreen.hex);
     grad.addColorStop(1, WADA.deepIndigo.hex);
@@ -197,9 +282,9 @@ function createFeltTexture(): THREE.CanvasTexture {
     let seed = 1337;
     for (let i = 0; i < 1800; i += 1) {
       seed = (seed * 16807) % 2147483647;
-      const x = (seed % size);
+      const x = seed % size;
       seed = (seed * 16807) % 2147483647;
-      const y = (seed % size);
+      const y = seed % size;
       ctx.fillStyle = i % 2 === 0 ? "rgba(255,255,255,0.035)" : "rgba(0,0,0,0.05)";
       ctx.fillRect(x, y, 2, 2);
     }
@@ -218,7 +303,14 @@ function createContactShadowTexture(): THREE.CanvasTexture {
   canvas.height = size;
   const ctx = canvas.getContext("2d");
   if (ctx) {
-    const grad = ctx.createRadialGradient(size * 0.5, size * 0.5, 6, size * 0.5, size * 0.5, size * 0.48);
+    const grad = ctx.createRadialGradient(
+      size * 0.5,
+      size * 0.5,
+      6,
+      size * 0.5,
+      size * 0.5,
+      size * 0.48
+    );
     grad.addColorStop(0, wadaRgba(WADA.deepSlateGreen, 0.58));
     grad.addColorStop(0.58, wadaRgba(WADA.deepSlateGreen, 0.28));
     grad.addColorStop(1, wadaRgba(WADA.deepSlateGreen, 0.0));
@@ -234,22 +326,16 @@ function getFaceUpQuaternion(value: number): THREE.Quaternion {
   const q = new THREE.Quaternion();
   switch (clamp(Math.round(value), 1, 6)) {
     case 1:
-      // +Y is already up
       return q;
     case 6:
-      // -Y -> +Y
       return q.setFromAxisAngle(X_AXIS, Math.PI);
     case 2:
-      // +Z -> +Y
       return q.setFromAxisAngle(X_AXIS, -Math.PI * 0.5);
     case 5:
-      // -Z -> +Y
       return q.setFromAxisAngle(X_AXIS, Math.PI * 0.5);
     case 3:
-      // +X -> +Y
       return q.setFromAxisAngle(Z_AXIS, Math.PI * 0.5);
     case 4:
-      // -X -> +Y
       return q.setFromAxisAngle(Z_AXIS, -Math.PI * 0.5);
     default:
       return q;
@@ -268,6 +354,7 @@ interface DieAnimState {
 }
 
 export class DiceTray3D {
+  private readonly batchPool: BatchMaterialPool;
   private readonly trayScene = new THREE.Scene();
   private readonly trayCamera = new THREE.PerspectiveCamera(35, 1, 0.1, 30);
   private readonly trayRoot = new THREE.Group();
@@ -275,6 +362,10 @@ export class DiceTray3D {
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly materials: THREE.Material[] = [];
   private readonly textures: THREE.Texture[] = [];
+
+  private readonly sharedDieGeo: THREE.BoxGeometry;
+  private readonly sharedShadowGeo: THREE.PlaneGeometry;
+  private readonly sharedShadowTex: THREE.CanvasTexture;
 
   private readonly diceStates: [DieAnimState, DieAnimState];
   private readonly tempQuat = new THREE.Quaternion();
@@ -291,6 +382,7 @@ export class DiceTray3D {
   private rollElapsed = 0;
   private rollSeed = 17;
   private reducedMotion = false;
+  private lowQualityMode = false;
 
   public setReducedMotion(enabled: boolean): void {
     this.reducedMotion = enabled;
@@ -300,7 +392,12 @@ export class DiceTray3D {
     }
   }
 
+  public setLowQualityMode(enabled: boolean): void {
+    this.lowQualityMode = enabled;
+  }
+
   constructor() {
+    this.batchPool = createBatchMaterialPool();
     this.trayCamera.position.set(0, 5.2, 4.1);
     this.trayCamera.lookAt(0, 0.25, 0.05);
 
@@ -309,7 +406,11 @@ export class DiceTray3D {
     keyLight.position.set(3.5, 7.5, 4.2);
     this.trayScene.add(keyLight);
 
-    const fillLight = new THREE.HemisphereLight(WADA.paleKingsBlue.num, WADA.vandykeBrown.num, 1.15);
+    const fillLight = new THREE.HemisphereLight(
+      WADA.paleKingsBlue.num,
+      WADA.vandykeBrown.num,
+      1.15
+    );
     this.trayScene.add(fillLight);
 
     const rimLight = new THREE.DirectionalLight(WADA.naplesYellow.num, 0.85);
@@ -317,6 +418,13 @@ export class DiceTray3D {
     this.trayScene.add(rimLight);
 
     this.trayScene.add(this.trayRoot);
+
+    this.sharedDieGeo = this.trackGeo(createRoundedAtlasDieGeometry(DIE_SIZE, 0.095, 3));
+    this.sharedShadowGeo = this.trackGeo(
+      new THREE.PlaneGeometry(DIE_SIZE * 1.48, DIE_SIZE * 1.48)
+    );
+    this.sharedShadowGeo.rotateX(-Math.PI / 2);
+    this.sharedShadowTex = this.trackTex(createContactShadowTexture());
 
     this.buildOctagonalTray();
     this.diceStates = [
@@ -328,11 +436,13 @@ export class DiceTray3D {
   }
 
   private trackGeo<T extends THREE.BufferGeometry>(geo: T): T {
+    geo.userData.shared = true;
     this.geometries.push(geo);
     return geo;
   }
 
   private trackMat<T extends THREE.Material>(mat: T): T {
+    mat.userData.shared = true;
     this.materials.push(mat);
     return mat;
   }
@@ -343,6 +453,7 @@ export class DiceTray3D {
   }
 
   private buildOctagonalTray(): void {
+    const trayStaticGroup = new THREE.Group();
     const walnutMat = this.trackMat(
       new THREE.MeshStandardMaterial({
         color: WADA.paleRawUmber.num,
@@ -378,18 +489,18 @@ export class DiceTray3D {
     const baseMesh = new THREE.Mesh(baseGeo, darkWalnutMat);
     baseMesh.position.y = -0.05;
     baseMesh.rotation.y = Math.PI / 8;
-    this.trayRoot.add(baseMesh);
+    trayStaticGroup.add(baseMesh);
 
     // Recessed emerald-teal baize felt floor
     const feltGeo = this.trackGeo(new THREE.CylinderGeometry(1.74, 1.74, 0.05, 8));
     const feltMesh = new THREE.Mesh(feltGeo, feltMat);
     feltMesh.position.y = FELT_Y - 0.025;
     feltMesh.rotation.y = Math.PI / 8;
-    this.trayRoot.add(feltMesh);
+    trayStaticGroup.add(feltMesh);
 
     // 8 carved walnut tray side rails forming a clean octagonal bowl wall
     const wallGeo = this.trackGeo(new THREE.BoxGeometry(1.52, 0.42, 0.24));
-    const rivetGeo = this.trackGeo(new THREE.SphereGeometry(0.052, 10, 8));
+    const rivetGeo = this.trackGeo(new THREE.SphereGeometry(0.052, 8, 6));
     const wallRadius = 1.78;
     const cornerRadius = 1.92;
 
@@ -402,7 +513,7 @@ export class DiceTray3D {
         Math.cos(wallAngle) * wallRadius
       );
       wall.rotation.y = wallAngle;
-      this.trayRoot.add(wall);
+      trayStaticGroup.add(wall);
 
       // Burnished brass corner studs along the upper rim
       const cornerAngle = wallAngle + Math.PI / 8;
@@ -413,54 +524,56 @@ export class DiceTray3D {
         Math.cos(cornerAngle) * cornerRadius
       );
       rivet.scale.y = 0.55;
-      this.trayRoot.add(rivet);
+      trayStaticGroup.add(rivet);
     }
 
     // Beveled brass inner & outer lip rings
-    const innerBrassGeo = this.trackGeo(new THREE.TorusGeometry(1.69, 0.036, 10, 8));
+    const innerBrassGeo = this.trackGeo(new THREE.TorusGeometry(1.69, 0.036, 8, 8));
     innerBrassGeo.rotateX(Math.PI / 2);
     innerBrassGeo.rotateY(Math.PI / 8);
     const innerBrass = new THREE.Mesh(innerBrassGeo, brassMat);
     innerBrass.position.y = 0.42;
-    this.trayRoot.add(innerBrass);
+    trayStaticGroup.add(innerBrass);
 
-    const outerBrassGeo = this.trackGeo(new THREE.TorusGeometry(1.97, 0.03, 10, 8));
+    const outerBrassGeo = this.trackGeo(new THREE.TorusGeometry(1.97, 0.03, 8, 8));
     outerBrassGeo.rotateX(Math.PI / 2);
     outerBrassGeo.rotateY(Math.PI / 8);
     const outerBrass = new THREE.Mesh(outerBrassGeo, brassMat);
     outerBrass.position.y = 0.09;
-    this.trayRoot.add(outerBrass);
+    trayStaticGroup.add(outerBrass);
+
+    // Collapse all 20 static tray parts into 3 draw calls
+    bakeStaticSubtree(trayStaticGroup, this.batchPool, {
+      markGeometryShared: true,
+      freezeMatrices: true,
+      trackedGeometries: this.geometries
+    });
+    this.trayRoot.add(trayStaticGroup);
   }
 
   private createDie(variant: "ivory" | "amber", restX: number, restZ: number): DieAnimState {
-    const dieGeo = this.trackGeo(createRoundedDieGeometry(DIE_SIZE, 0.095, 4));
-    const faceMaterials = BOX_FACE_VALUES.map((faceValue) => {
-      const tex = this.trackTex(createDieFaceTexture(faceValue, variant));
-      return this.trackMat(
-        new THREE.MeshStandardMaterial({
-          map: tex,
-          roughness: 0.36,
-          metalness: 0.04
-        })
-      );
-    });
+    const atlasTex = this.trackTex(createDieAtlasTexture(variant));
+    const dieMat = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        map: atlasTex,
+        roughness: 0.36,
+        metalness: 0.04
+      })
+    );
 
-    const mesh = new THREE.Mesh(dieGeo, faceMaterials);
+    const mesh = new THREE.Mesh(this.sharedDieGeo, dieMat);
     mesh.position.set(restX, REST_Y, restZ);
     this.trayRoot.add(mesh);
 
-    const shadowTex = this.trackTex(createContactShadowTexture());
     const shadowMat = this.trackMat(
       new THREE.MeshBasicMaterial({
-        map: shadowTex,
+        map: this.sharedShadowTex,
         transparent: true,
         opacity: 0.72,
         depthWrite: false
       })
     );
-    const shadowGeo = this.trackGeo(new THREE.PlaneGeometry(DIE_SIZE * 1.48, DIE_SIZE * 1.48));
-    shadowGeo.rotateX(-Math.PI / 2);
-    const shadowMesh = new THREE.Mesh(shadowGeo, shadowMat);
+    const shadowMesh = new THREE.Mesh(this.sharedShadowGeo, shadowMat);
     shadowMesh.position.set(restX, FELT_Y + 0.006, restZ);
     this.trayRoot.add(shadowMesh);
 
@@ -508,7 +621,7 @@ export class DiceTray3D {
   private snapToDice(dice: [number, number]): void {
     const restingSpots: readonly [readonly [number, number], readonly [number, number]] = [
       [-0.58, 0.14],
-      [0.60, -0.12]
+      [0.6, -0.12]
     ];
     for (let i = 0; i < 2; i += 1) {
       const state = this.diceStates[i];
@@ -517,7 +630,7 @@ export class DiceTray3D {
       if (!state || !spot || val === undefined) {
         continue;
       }
-      const yaw = (i === 0 ? 0.24 : -0.32);
+      const yaw = i === 0 ? 0.24 : -0.32;
       const faceQuat = getFaceUpQuaternion(val);
       const yawQuat = new THREE.Quaternion().setFromAxisAngle(Y_AXIS, yaw);
       state.targetQuat.copy(yawQuat).multiply(faceQuat);
@@ -595,7 +708,8 @@ export class DiceTray3D {
 
     const targetBlend = this.visible ? 1 : 0;
     const blendRate = this.visible ? 9.0 : 6.5;
-    this.visibilityBlend += (targetBlend - this.visibilityBlend) * (1 - Math.exp(-blendRate * dt));
+    this.visibilityBlend +=
+      (targetBlend - this.visibilityBlend) * (1 - Math.exp(-blendRate * dt));
     if (Math.abs(this.visibilityBlend - targetBlend) < 0.002) {
       this.visibilityBlend = targetBlend;
     }
@@ -611,9 +725,10 @@ export class DiceTray3D {
 
     // Subtle elastic spring scale for the wooden tray appearance
     const s = Math.max(0.001, this.visibilityBlend);
-    const overshoot = this.visible && this.visibilityBlend < 0.99
-      ? 1 + Math.sin(this.visibilityBlend * Math.PI) * 0.06
-      : 1;
+    const overshoot =
+      this.visible && this.visibilityBlend < 0.99
+        ? 1 + Math.sin(this.visibilityBlend * Math.PI) * 0.06
+        : 1;
     this.trayRoot.scale.setScalar(s * overshoot);
     this.trayRoot.position.y = (1 - this.visibilityBlend) * -0.45;
 
@@ -625,13 +740,15 @@ export class DiceTray3D {
     const rawT = clamp(this.rollElapsed / ROLL_DURATION_SEC, 0, 1);
 
     for (const state of this.diceStates) {
-      const localT = clamp((rawT - state.bouncePhaseOffset * 0.4) / (1 - state.bouncePhaseOffset * 0.4), 0, 1);
-      // Horizontal glide with smooth ease-out deceleration
+      const localT = clamp(
+        (rawT - state.bouncePhaseOffset * 0.4) / (1 - state.bouncePhaseOffset * 0.4),
+        0,
+        1
+      );
       const horizEase = 1 - Math.pow(1 - localT, 3);
       const x = THREE.MathUtils.lerp(state.startPos.x, state.endPos.x, horizEase);
       const z = THREE.MathUtils.lerp(state.startPos.z, state.endPos.z, horizEase);
 
-      // Multi-bounce gravity curve landing cleanly on REST_Y
       let bounceHeight = 0;
       if (localT < 0.44) {
         const u = localT / 0.44;
@@ -639,24 +756,22 @@ export class DiceTray3D {
       } else if (localT < 0.72) {
         const u = (localT - 0.44) / 0.28;
         bounceHeight = Math.sin(u * Math.PI) * 0.68;
-      } else if (localT < 0.90) {
+      } else if (localT < 0.9) {
         const u = (localT - 0.72) / 0.18;
         bounceHeight = Math.sin(u * Math.PI) * 0.22;
       } else if (localT < 1.0) {
-        const u = (localT - 0.90) / 0.10;
+        const u = (localT - 0.9) / 0.1;
         bounceHeight = Math.sin(u * Math.PI) * 0.05;
       }
 
       const y = REST_Y + bounceHeight;
       state.mesh.position.set(x, y, z);
 
-      // Exponentially decaying tumble torque converging directly onto exact rolled targetQuat
       const remainingSpin = Math.pow(1 - localT, 2.35) * state.spinTurns * Math.PI * 2;
       this.tempSpinQuat.setFromAxisAngle(state.spinAxis, remainingSpin);
       this.tempQuat.copy(this.tempSpinQuat).multiply(state.targetQuat);
       state.mesh.quaternion.copy(this.tempQuat);
 
-      // Dynamic contact shadow tracks horizontal position and shrinks/softens when die lifts
       const shadowScale = clamp(1 - bounceHeight * 0.22, 0.48, 1.04);
       state.shadowMesh.position.set(x, FELT_Y + 0.006, z);
       state.shadowMesh.scale.setScalar(shadowScale);
@@ -682,19 +797,20 @@ export class DiceTray3D {
   }
 
   public render(renderer: THREE.WebGLRenderer, cssWidth: number, cssHeight: number): void {
-    const isCompactViewport = cssWidth < 900 || cssHeight < 540;
-    const activeBlend = isCompactViewport ? this.mobileVisibilityBlend : this.visibilityBlend;
+    const autoHideIdle = cssWidth < 900 || cssHeight < 540 || this.lowQualityMode;
+    const activeBlend = autoHideIdle ? this.mobileVisibilityBlend : this.visibilityBlend;
     if (activeBlend <= 0.01 || cssWidth < 160 || cssHeight < 160) {
       return;
     }
 
     const prevScale = this.trayRoot.scale.x;
     const prevPosY = this.trayRoot.position.y;
-    if (isCompactViewport) {
+    if (autoHideIdle) {
       const s = Math.max(0.001, activeBlend);
-      const overshoot = activeBlend < 0.99 && this.mobileHoldSec > 0
-        ? 1 + Math.sin(activeBlend * Math.PI) * 0.05
-        : 1;
+      const overshoot =
+        activeBlend < 0.99 && this.mobileHoldSec > 0
+          ? 1 + Math.sin(activeBlend * Math.PI) * 0.05
+          : 1;
       this.trayRoot.scale.setScalar(s * overshoot);
       this.trayRoot.position.y = (1 - activeBlend) * -0.45;
     }
@@ -717,7 +833,7 @@ export class DiceTray3D {
     renderer.clearDepth();
     renderer.render(this.trayScene, this.trayCamera);
 
-    if (isCompactViewport) {
+    if (autoHideIdle) {
       this.trayRoot.scale.setScalar(prevScale);
       this.trayRoot.position.y = prevPosY;
     }
@@ -741,6 +857,7 @@ export class DiceTray3D {
     this.geometries.length = 0;
     this.materials.length = 0;
     this.textures.length = 0;
+    this.batchPool.dispose();
     this.trayScene.clear();
   }
 }

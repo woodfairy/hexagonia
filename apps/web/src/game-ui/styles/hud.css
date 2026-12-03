@@ -19,11 +19,9 @@
 
 /* Shared tabletop surfaces */
 .hex-surface-wood {
-  background: linear-gradient(180deg, rgba(var(--wada-tyrian-rgb), 0.9) 0%, rgba(var(--wada-indigo-rgb), 0.94) 100%);
+  background: linear-gradient(180deg, rgba(var(--wada-tyrian-rgb), 0.94) 0%, rgba(var(--wada-indigo-rgb), 0.97) 100%);
   border: var(--border-brass);
   box-shadow: var(--shadow-panel);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
 }
 
 .hex-surface-parchment {
@@ -372,11 +370,9 @@
   gap: 5px;
   padding: 7px 10px;
   border-radius: var(--radius-md);
-  background: linear-gradient(160deg, rgba(var(--wada-tyrian-rgb), 0.84) 0%, rgba(var(--wada-indigo-rgb), 0.89) 100%);
+  background: linear-gradient(160deg, rgba(var(--wada-tyrian-rgb), 0.92) 0%, rgba(var(--wada-indigo-rgb), 0.96) 100%);
   border: 1.5px solid rgba(var(--wada-ocher-rgb), 0.28);
   box-shadow: 0 8px 20px rgba(var(--wada-indigo-rgb), 0.38);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
   transition: border-color 180ms var(--ease-tactile), transform 180ms var(--ease-tactile), box-shadow 180ms var(--ease-tactile);
 }
 
@@ -600,10 +596,11 @@
 .hex-fan-card {
   position: relative;
   margin-left: -24px;
+  border-radius: 10px;
   transform-origin: bottom center;
   transform: translateY(var(--fan-y, 0px)) rotate(var(--fan-rot, 0deg));
   transition: transform 170ms var(--ease-bounce), z-index 0s;
-  filter: drop-shadow(0 6px 10px rgba(var(--wada-indigo-rgb), 0.55));
+  box-shadow: 0 6px 12px rgba(var(--wada-indigo-rgb), 0.55);
 }
 
 .hex-fan-card:first-child {
@@ -645,8 +642,8 @@
   position: relative;
   margin-left: -18px;
   border-radius: 10px;
-  transition: transform 170ms var(--ease-bounce), filter 150ms var(--ease-tactile);
-  filter: drop-shadow(0 6px 10px rgba(var(--wada-indigo-rgb), 0.55));
+  transition: transform 170ms var(--ease-bounce), box-shadow 150ms var(--ease-tactile);
+  box-shadow: 0 6px 12px rgba(var(--wada-indigo-rgb), 0.55);
 }
 
 .hex-dev-card-btn:first-child {
@@ -655,7 +652,7 @@
 
 .hex-dev-card-btn.is-playable {
   cursor: pointer;
-  filter: drop-shadow(0 0 10px rgba(var(--wada-naples-rgb), 0.55)) drop-shadow(0 6px 10px rgba(var(--wada-indigo-rgb), 0.55));
+  box-shadow: 0 0 12px rgba(var(--wada-naples-rgb), 0.55), 0 6px 12px rgba(var(--wada-indigo-rgb), 0.55);
 }
 
 .hex-dev-card-btn.is-playable:hover {
@@ -905,12 +902,14 @@
 
 .hex-primary-medallion.is-roll:hover,
 .hex-primary-medallion.is-end-turn:hover {
+  animation: none;
   transform: scale(1.06);
   filter: brightness(1.07);
 }
 
 .hex-primary-medallion.is-roll:active,
 .hex-primary-medallion.is-end-turn:active {
+  animation: none;
   transform: scale(0.95);
 }
 
@@ -1561,9 +1560,7 @@
   inset: 0;
   z-index: var(--z-modal);
   pointer-events: auto;
-  background: rgba(var(--wada-indigo-rgb), 0.52);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  background: rgba(var(--wada-indigo-rgb), 0.68);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1940,16 +1937,10 @@
 
 @keyframes hex-medallion-breathe {
   0%, 100% {
-    box-shadow:
-      0 12px 28px rgba(var(--wada-indigo-rgb), 0.56),
-      0 0 18px rgba(var(--wada-naples-rgb), 0.52),
-      inset 0 2px 4px rgba(var(--wada-sulpher-rgb), 0.72);
+    transform: scale(1);
   }
   50% {
-    box-shadow:
-      0 14px 32px rgba(var(--wada-indigo-rgb), 0.62),
-      0 0 32px rgba(var(--wada-naples-rgb), 0.85),
-      inset 0 2px 4px rgba(var(--wada-sulpher-rgb), 0.85);
+    transform: scale(1.035);
   }
 }
 

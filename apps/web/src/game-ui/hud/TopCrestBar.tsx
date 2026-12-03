@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import { createPortal } from "react-dom";
 import {
   RESOURCES,
@@ -47,7 +47,7 @@ const CAMERA_SHORT_LABEL: Record<CameraPreset, string> = {
   dramatic: "Low"
 };
 
-export function TopCrestBar({ snapshot, onLeaveMatch }: TopCrestBarProps): ReactElement {
+export const TopCrestBar = memo(function TopCrestBar({ snapshot, onLeaveMatch }: TopCrestBarProps): ReactElement {
   const { t } = useI18n();
   const openPanel = useStore(hudStore, (s) => s.openPanel);
   const muted = useStore(settingsStore, (s) => s.muted);
@@ -463,4 +463,4 @@ export function TopCrestBar({ snapshot, onLeaveMatch }: TopCrestBarProps): React
         : null}
     </>
   );
-}
+});

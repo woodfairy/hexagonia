@@ -49,6 +49,11 @@ import { DiceTray3D } from "./DiceTray3D";
 import { createPieceFactory } from "../models/PieceFactory";
 import { createWorldEntities } from "../models/WorldEntities";
 import { createEffectsManager } from "../animations/EffectsManager";
+import {
+  buildCrossGroupStaticBatch,
+  createBatchMaterialPool,
+  type BatchMaterialPool
+} from "./geometryBatcher";
 
 type ShowcaseBoardModule = typeof import("../models/ShowcaseBoard");
 let showcaseBoardModulePromise: Promise<ShowcaseBoardModule> | null = null;
@@ -70,6 +75,7 @@ interface TileEntry {
   group: THREE.Group;
   updater?: AnimatedTileUpdater;
   tokenHandle?: TokenHandle;
+  tokenUnsettledSec: number;
   worldX: number;
   worldZ: number;
 }
@@ -83,11 +89,19 @@ interface RouteEntry {
   worldPos: THREE.Vector3;
   baseY: number;
   bobPhase: number;
+  unsettledSec: number;
 }
 
 interface BuildingEntry {
   key: string;
   group: THREE.Group;
+  unsettledSec: number;
+}
+
+interface StaticBatchState {
+  group: THREE.Group | null;
+  geometries: THREE.BufferGeometry[];
+  hiddenSourceMeshes: THREE.Mesh[];
 }
 
 interface SiteEntry {
@@ -248,23 +262,45 @@ function createHexColliderGeometry(radius: number): THREE.CircleGeometry {
 }
 
 /**
- * Inspects a newly built edge model's local bounding box to detect whether its long axis
- * runs along local X or local Z, and aligns it seamlessly along (dx, dz).
+ * Aligns an edge model (built along local +X in PieceFactory) directly along (dx, dz)
+ * without traversing child geometry bounding boxes.
  */
 function alignModelAlongEdge(obj: THREE.Object3D, dx: number, dz: number): void {
-  obj.rotation.set(0, 0, 0);
-  obj.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(obj);
-  const sizeX = box.max.x - box.min.x;
-  const sizeZ = box.max.z - box.min.z;
+  obj.rotation.set(0, Math.atan2(-dz, dx), 0);
+}
 
-  if (sizeX >= sizeZ) {
-    // Model length lies along local +X -> rotateY(atan2(-dz, dx)) maps (1,0,0) -> (dx, 0, dz)
-    obj.rotation.y = Math.atan2(-dz, dx);
-  } else {
-    // Model length lies along local +Z -> rotateY(atan2(dx, dz)) maps (0,0,1) -> (dx, 0, dz)
-    obj.rotation.y = Math.atan2(dx, dz);
+function detectSoftwareRenderer(renderer: THREE.WebGLRenderer): boolean {
+  try {
+    const gl = renderer.getContext();
+    const dbg = gl.getExtension("WEBGL_debug_renderer_info");
+    const unmasked = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) ?? "") : "";
+    const basic = String(gl.getParameter(gl.RENDERER) ?? "");
+    const combined = `${unmasked} ${basic}`.toLowerCase();
+    return /swiftshader|llvmpipe|lavapipe|software|basic render driver/.test(combined);
+  } catch {
+    return false;
   }
+}
+
+function clearStaticBatch(
+  batch: StaticBatchState,
+  parent: THREE.Group,
+  restoreVisibility = true
+): void {
+  if (restoreVisibility) {
+    for (const mesh of batch.hiddenSourceMeshes) {
+      mesh.visible = true;
+    }
+  }
+  batch.hiddenSourceMeshes = [];
+  if (batch.group) {
+    parent.remove(batch.group);
+    batch.group = null;
+  }
+  for (const geo of batch.geometries) {
+    geo.dispose();
+  }
+  batch.geometries = [];
 }
 
 export class SceneEngine {
@@ -283,6 +319,20 @@ export class SceneEngine {
   private readonly worldEntities: WorldEntitiesContract;
   private readonly effects: EffectsManagerContract;
   private readonly tokenAndFrame: TokenAndFrameFactory;
+  private readonly batchPool: BatchMaterialPool;
+
+  // Board-wide static draw-call batches
+  private readonly tilesBatch: StaticBatchState = { group: null, geometries: [], hiddenSourceMeshes: [] };
+  private readonly tokensBatch: StaticBatchState = { group: null, geometries: [], hiddenSourceMeshes: [] };
+  private readonly worldStaticBatch: StaticBatchState = { group: null, geometries: [], hiddenSourceMeshes: [] };
+  private readonly piecesStaticBatch: StaticBatchState = { group: null, geometries: [], hiddenSourceMeshes: [] };
+  private tilesBatchDirty = false;
+  private tokensBatchDirty = false;
+  private worldStaticBatchDirty = false;
+  private piecesBatchDirty = false;
+  private hasUnsettledPieces = false;
+  private hasUnsettledTokens = false;
+  private highlightedTokenSig = "";
 
   // Scene hierarchy layers
   private readonly boardRoot = new THREE.Group();
@@ -335,11 +385,17 @@ export class SceneEngine {
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointerNdc = new THREE.Vector2();
   private activePickColliders: THREE.Object3D[] = [];
+  private siteTooltipColliders: THREE.Object3D[] = [];
   private passiveTileColliders: THREE.Object3D[] = [];
   private ghostAnimEntries: GhostAnimEntry[] = [];
   private ghostBatchMaterials: THREE.Material[] = [];
+  private ghostInstancedMeshes: THREE.InstancedMesh[] = [];
   private hoveredTarget: PickTargetData | null = null;
   private hoveredPickKey: string | null = null;
+  private canvasRect: DOMRect | null = null;
+  private pendingHoverX = 0;
+  private pendingHoverY = 0;
+  private hasPendingHover = false;
   private readonly activePointers = new Map<number, { startX: number; startY: number }>();
   private primaryPointerId: number | null = null;
   private gestureDragged = false;
@@ -371,15 +427,23 @@ export class SceneEngine {
   private isBoardHydrated = false;
   private currentMatchId: string | null = null;
 
-  // Animation loop, reduced-motion & WebGL context lifecycle
+  // Animation loop, adaptive resolution, reduced-motion & WebGL context lifecycle
   private rafId: number | null = null;
   private lastFrameMs = 0;
   private elapsedSec = 0;
   private cssWidth = 1;
   private cssHeight = 1;
   private contextLost = false;
+  private pageHidden = false;
   private reducedMotion = false;
   private reducedMotionMql: MediaQueryList | null = null;
+  private readonly isSoftwareRenderer: boolean;
+  private drsScale = 1.0;
+  private drsShadowsSuppressed = false;
+  private emaFrameMs = 16.0;
+  private drsSampleFrames = 0;
+  private drsFastWindows = 0;
+  private drsWarmupFrames = 24;
   private disposed = false;
 
   constructor(
@@ -404,15 +468,24 @@ export class SceneEngine {
       powerPreference: "high-performance",
       alpha: false
     });
-    this.renderer.setPixelRatio(
-      Math.min(window.devicePixelRatio || 1, this.currentQualityProfile.maxPixelRatio)
-    );
+    this.isSoftwareRenderer = detectSoftwareRenderer(this.renderer);
+    if (this.isSoftwareRenderer) {
+      this.drsScale = 0.55;
+    }
+    this.applyEffectivePixelRatio();
     this.renderer.setSize(width, height, false);
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMapping = this.isLowPowerShading()
+      ? THREE.NoToneMapping
+      : THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = this.isLowPowerShading() ? 1.0 : 1.08;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.shadowMap.enabled = this.currentQualityProfile.shadowsEnabled;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.enabled =
+      this.currentQualityProfile.shadowsEnabled && !this.isSoftwareRenderer;
+    this.renderer.shadowMap.type = this.currentQualityProfile.softShadows
+      ? THREE.PCFSoftShadowMap
+      : THREE.PCFShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = true;
 
     const dom = this.renderer.domElement;
     dom.style.width = "100%";
@@ -426,22 +499,25 @@ export class SceneEngine {
 
     // Core world systems
     this.oceanAndSky = new OceanAndSky(this.scene, this.renderer, this.currentQualityProfile);
+    if (this.isSoftwareRenderer) {
+      this.oceanAndSky.setShadowCasting(false);
+    }
     this.cameraRig = new CameraRig(this.camera, dom);
     this.diceTray = new DiceTray3D();
+    this.diceTray.setLowQualityMode(initialQuality === "low" || this.isSoftwareRenderer);
 
     // Builders & effects
+    this.batchPool = createBatchMaterialPool();
     this.biomeFactory = createBiomeFactory();
     this.pieceFactory = createPieceFactory();
     this.worldEntities = createWorldEntities();
     this.effects = createEffectsManager(this.scene);
     this.tokenAndFrame = new TokenAndFrameFactory();
 
-    // Shared highlight & collider geometries
+    // Shared highlight & collider geometries (visible: false skips WebGL draw & sorting while keeping Raycaster intact)
     this.invisibleMat = this.trackSharedMat(
       new THREE.MeshBasicMaterial({
-        transparent: true,
-        opacity: 0,
-        depthWrite: false
+        visible: false
       })
     );
     this.vertexColliderGeo = this.trackSharedGeo(new THREE.SphereGeometry(0.50, 10, 8));
@@ -496,6 +572,65 @@ export class SceneEngine {
     return mat;
   }
 
+  private isLowPowerShading(): boolean {
+    return this.currentQualityProfile.shaderDetailLevel === 0 || this.isSoftwareRenderer;
+  }
+
+  private applyEffectivePixelRatio(): void {
+    const dpr = Math.min(window.devicePixelRatio || 1, this.currentQualityProfile.maxPixelRatio);
+    const maxScale = this.isSoftwareRenderer ? 0.55 : 1.0;
+    const effectiveScale = Math.min(maxScale, this.drsScale);
+    const nextRatio = Math.max(0.5, dpr * effectiveScale);
+    this.renderer.setPixelRatio(nextRatio);
+  }
+
+  private markShadowDirty(): void {
+    if (this.renderer.shadowMap.enabled) {
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+  }
+
+  private markSceneMaterialsDirty(): void {
+    this.scene.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of mats) {
+          if (m) {
+            m.needsUpdate = true;
+          }
+        }
+      }
+    });
+  }
+
+  private syncShadowPipeline(enabled: boolean, softShadows: boolean): void {
+    const nextType = softShadows ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+    const changed =
+      this.renderer.shadowMap.enabled !== enabled ||
+      this.renderer.shadowMap.type !== nextType;
+    this.renderer.shadowMap.enabled = enabled;
+    this.renderer.shadowMap.type = nextType;
+    this.oceanAndSky.setShadowCasting(enabled);
+    if (changed) {
+      this.markSceneMaterialsDirty();
+      this.drsWarmupFrames = Math.max(this.drsWarmupFrames, 16);
+    }
+    if (enabled) {
+      this.markShadowDirty();
+    }
+  }
+
+  private readonly invalidateCanvasRect = (): void => {
+    this.canvasRect = null;
+  };
+
+  private getCanvasRect(): DOMRect {
+    if (!this.canvasRect) {
+      this.canvasRect = this.renderer.domElement.getBoundingClientRect();
+    }
+    return this.canvasRect;
+  }
+
   private readonly onPointerDown = (ev: PointerEvent): void => {
     if (ev.pointerType === "mouse" && ev.button !== 0) {
       return;
@@ -523,23 +658,53 @@ export class SceneEngine {
       }
     }
     if (this.cameraRig.isDragging() || this.activePointers.size > 0) {
+      this.hasPendingHover = false;
       this.clearHoverState();
       this.renderer.domElement.style.cursor = "grabbing";
       return;
     }
 
-    const hit = this.pickTargetAtClient(ev.clientX, ev.clientY);
+    // Coalesce high-frequency pointermove events to at most one raycast per animation frame
+    this.pendingHoverX = ev.clientX;
+    this.pendingHoverY = ev.clientY;
+    this.hasPendingHover = true;
+  };
+
+  private processPendingHover(): void {
+    if (!this.hasPendingHover) {
+      return;
+    }
+    this.hasPendingHover = false;
+    if (this.cameraRig.isDragging() || this.activePointers.size > 0) {
+      return;
+    }
+
+    const clientX = this.pendingHoverX;
+    const clientY = this.pendingHoverY;
+    const hit = this.pickTargetAtClient(clientX, clientY, false);
     const nextKey = hit ? `${hit.kind}:${hit.id}` : null;
     const prevKey = this.hoveredPickKey;
 
+    const isInteractiveHit =
+      hit !== null &&
+      this.activePickColliders.some((c) => {
+        const d = c.userData.pickTarget as PickTargetData | undefined;
+        return d !== undefined && d.kind === hit.kind && d.id === hit.id;
+      });
+    const nextCursor = isInteractiveHit ? "pointer" : "grab";
+    if (this.renderer.domElement.style.cursor !== nextCursor) {
+      this.renderer.domElement.style.cursor = nextCursor;
+    }
+
     this.hoveredTarget = hit;
     this.hoveredPickKey = nextKey;
-    this.renderer.domElement.style.cursor = hit ? "pointer" : "grab";
 
-    if (nextKey !== prevKey || hit !== null) {
-      this.callbacks.onHoverTarget(hit, ev.clientX, ev.clientY);
+    const needsTooltipTrack =
+      hit !== null && (hit.kind === "pirate_frame" || hit.kind === "vertex");
+    if (nextKey !== prevKey || needsTooltipTrack) {
+      this.callbacks.onHoverTarget(hit, clientX, clientY);
     }
-  };
+  }
 
   private readonly onPointerUp = (ev: PointerEvent): void => {
     if (ev.pointerType === "mouse" && ev.button !== 0) {
@@ -561,10 +726,14 @@ export class SceneEngine {
       this.gestureDragged = false;
     }
 
-    const hit = this.pickTargetAtClient(ev.clientX, ev.clientY);
-    this.renderer.domElement.style.cursor = hit ? "pointer" : "grab";
+    if (!wasCleanPrimaryTap) {
+      this.renderer.domElement.style.cursor = "grab";
+      return;
+    }
 
-    if (!wasCleanPrimaryTap || !hit) {
+    const hit = this.pickTargetAtClient(ev.clientX, ev.clientY, true);
+    this.renderer.domElement.style.cursor = hit ? "pointer" : "grab";
+    if (!hit) {
       return;
     }
 
@@ -630,7 +799,24 @@ export class SceneEngine {
       }
     });
     this.resize();
+    this.markShadowDirty();
     this.startLoop();
+  };
+
+  private readonly onVisibilityChange = (): void => {
+    if (typeof document === "undefined") {
+      return;
+    }
+    this.pageHidden = document.hidden;
+    if (this.pageHidden) {
+      if (this.rafId !== null) {
+        window.cancelAnimationFrame(this.rafId);
+        this.rafId = null;
+      }
+    } else if (!this.disposed && !this.contextLost) {
+      this.drsWarmupFrames = 16;
+      this.startLoop();
+    }
   };
 
   private readonly onReducedMotionChange = (ev: MediaQueryListEvent): void => {
@@ -666,6 +852,14 @@ export class SceneEngine {
     dom.addEventListener("webglcontextlost", this.onContextLost);
     dom.addEventListener("webglcontextrestored", this.onContextRestored);
 
+    if (typeof document !== "undefined") {
+      this.pageHidden = document.hidden;
+      document.addEventListener("visibilitychange", this.onVisibilityChange);
+    }
+    if (typeof window !== "undefined") {
+      window.addEventListener("scroll", this.invalidateCanvasRect, { passive: true });
+    }
+
     if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
       this.reducedMotionMql = window.matchMedia("(prefers-reduced-motion: reduce)");
       this.applyReducedMotion(this.reducedMotionMql.matches);
@@ -679,6 +873,12 @@ export class SceneEngine {
     const dom = this.renderer.domElement;
     dom.removeEventListener("webglcontextlost", this.onContextLost);
     dom.removeEventListener("webglcontextrestored", this.onContextRestored);
+    if (typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", this.onVisibilityChange);
+    }
+    if (typeof window !== "undefined") {
+      window.removeEventListener("scroll", this.invalidateCanvasRect);
+    }
     if (this.reducedMotionMql && typeof this.reducedMotionMql.removeEventListener === "function") {
       this.reducedMotionMql.removeEventListener("change", this.onReducedMotionChange);
     }
@@ -686,6 +886,7 @@ export class SceneEngine {
   }
 
   private clearHoverState(): void {
+    this.hasPendingHover = false;
     if (this.hoveredTarget !== null) {
       this.hoveredTarget = null;
       this.hoveredPickKey = null;
@@ -693,8 +894,19 @@ export class SceneEngine {
     }
   }
 
-  private pickTargetAtClient(clientX: number, clientY: number): PickTargetData | null {
-    const rect = this.renderer.domElement.getBoundingClientRect();
+  private pickTargetAtClient(
+    clientX: number,
+    clientY: number,
+    includePassiveTiles: boolean
+  ): PickTargetData | null {
+    const hasActive = this.activePickColliders.length > 0;
+    const hasTooltipSites = !includePassiveTiles && this.siteTooltipColliders.length > 0;
+    const hasPassive = includePassiveTiles && this.passiveTileColliders.length > 0;
+    if (!hasActive && !hasTooltipSites && !hasPassive) {
+      return null;
+    }
+
+    const rect = this.getCanvasRect();
     if (rect.width <= 0 || rect.height <= 0) {
       return null;
     }
@@ -705,7 +917,7 @@ export class SceneEngine {
     this.raycaster.setFromCamera(this.pointerNdc, this.camera);
 
     // 1. Prioritize active interactive colliders (vertices, edges, pirate frame, highlighted tiles)
-    if (this.activePickColliders.length > 0) {
+    if (hasActive) {
       const hits = this.raycaster.intersectObjects(this.activePickColliders, false);
       const first = hits[0];
       const data = first?.object.userData.pickTarget as PickTargetData | undefined;
@@ -714,8 +926,18 @@ export class SceneEngine {
       }
     }
 
-    // 2. Fallback to passive tile hit planes for tile inspection tooltips
-    if (this.passiveTileColliders.length > 0) {
+    // 2. On hover, check scenario site tooltip colliders (wonder/fortress/village) without raycasting 52 passive hexes
+    if (hasTooltipSites) {
+      const hits = this.raycaster.intersectObjects(this.siteTooltipColliders, false);
+      const first = hits[0];
+      const data = first?.object.userData.pickTarget as PickTargetData | undefined;
+      if (data) {
+        return data;
+      }
+    }
+
+    // 3. On tap/click, fallback to passive tile hit planes
+    if (hasPassive) {
       const hits = this.raycaster.intersectObjects(this.passiveTileColliders, false);
       const first = hits[0];
       const data = first?.object.userData.pickTarget as PickTargetData | undefined;
@@ -731,20 +953,46 @@ export class SceneEngine {
     if (this.currentQualityTier === tier) {
       return;
     }
+    const prevSoftShadows = this.currentQualityProfile.softShadows;
+    const prevLowPower = this.isLowPowerShading();
     this.currentQualityTier = tier;
     this.currentQualityProfile = QUALITY_PROFILES[tier];
-    this.renderer.setPixelRatio(
-      Math.min(window.devicePixelRatio || 1, this.currentQualityProfile.maxPixelRatio)
-    );
-    this.renderer.shadowMap.enabled = this.currentQualityProfile.shadowsEnabled;
-    this.oceanAndSky.setQuality(this.currentQualityProfile);
+    this.drsScale = this.isSoftwareRenderer ? 0.55 : 1.0;
+    this.drsShadowsSuppressed = false;
+    this.drsWarmupFrames = 24;
+    this.applyEffectivePixelRatio();
+    this.renderer.setSize(this.cssWidth, this.cssHeight, false);
 
-    // Rebuild land tile foliage density cleanly when quality tier changes
+    const nextLowPower = this.isLowPowerShading();
+    this.renderer.toneMapping = nextLowPower
+      ? THREE.NoToneMapping
+      : THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = nextLowPower ? 1.0 : 1.08;
+
+    const nextShadowsEnabled =
+      this.currentQualityProfile.shadowsEnabled && !this.isSoftwareRenderer;
+    this.oceanAndSky.setQuality(this.currentQualityProfile);
+    this.syncShadowPipeline(nextShadowsEnabled, this.currentQualityProfile.softShadows);
+    if (prevLowPower !== nextLowPower && prevSoftShadows === this.currentQualityProfile.softShadows) {
+      this.markSceneMaterialsDirty();
+    }
+
+    this.diceTray.setLowQualityMode(tier === "low" || this.isSoftwareRenderer);
+
+    // Rebuild land tile foliage density & static shading batches cleanly when quality tier changes
     if (this.currentBoard) {
       this.clearTileLayer();
       this.syncTiles(this.currentBoard, false, this.currentIsScenarioSetup);
+      this.boardRoot.updateMatrixWorld(true);
+      this.rebuildTilesStaticBatch();
+      if (prevLowPower !== nextLowPower) {
+        this.rebuildWorldStaticBatch();
+        this.rebuildPiecesStaticBatch();
+      }
+      this.tokensBatchDirty = true;
       this.refreshTokenHighlights();
     }
+    this.markShadowDirty();
   }
 
   public setMode(config: SceneModeConfig): void {
@@ -992,9 +1240,23 @@ export class SceneEngine {
     this.syncOccupants(board, pirateOnFrame, animateDiff);
     this.rebuildGhostsAndPickables(board, highlights);
     this.updatePirateCoveVisibility(pirateOnFrame, highlights);
+
+    // Rebuild dirty board-wide static geometry batches so steady-state draw calls stay < 75
+    this.boardRoot.updateMatrixWorld(true);
+    if (this.tilesBatchDirty) {
+      this.rebuildTilesStaticBatch();
+    }
+    if (this.worldStaticBatchDirty) {
+      this.rebuildWorldStaticBatch();
+    }
+    if (this.piecesBatchDirty) {
+      this.rebuildPiecesStaticBatch();
+    }
     this.refreshTokenHighlights();
+    this.markShadowDirty();
 
     this.isBoardHydrated = true;
+    this.drsWarmupFrames = Math.max(this.drsWarmupFrames, 12);
 
     if (layoutChanged) {
       const preset: CameraPreset =
@@ -1005,7 +1267,138 @@ export class SceneEngine {
     }
   }
 
+  private rebuildTilesStaticBatch(): void {
+    clearStaticBatch(this.tilesBatch, this.tilesGroup, true);
+    this.tilesBatchDirty = false;
+    if (this.tileEntries.size === 0) {
+      return;
+    }
+    const sources: THREE.Object3D[] = [];
+    for (const entry of this.tileEntries.values()) {
+      sources.push(entry.group);
+    }
+    const built = buildCrossGroupStaticBatch(
+      sources,
+      this.batchPool,
+      true,
+      this.isLowPowerShading()
+    );
+    this.tilesBatch.group = built.group;
+    this.tilesBatch.geometries = built.geometries;
+    this.tilesBatch.hiddenSourceMeshes = built.hiddenSourceMeshes;
+    this.tilesGroup.add(built.group);
+  }
+
+  private rebuildTokensBatch(): void {
+    clearStaticBatch(this.tokensBatch, this.tilesGroup, true);
+    this.tokensBatchDirty = false;
+    const sources: THREE.Object3D[] = [];
+    let anyUnsettled = false;
+    for (const entry of this.tileEntries.values()) {
+      if (!entry.tokenHandle) {
+        continue;
+      }
+      if (entry.tokenUnsettledSec > 0) {
+        anyUnsettled = true;
+        continue;
+      }
+      if (!entry.tokenHandle.isHighlighted()) {
+        sources.push(entry.tokenHandle.group);
+      }
+    }
+    this.hasUnsettledTokens = anyUnsettled;
+    if (sources.length === 0) {
+      return;
+    }
+    const built = buildCrossGroupStaticBatch(
+      sources,
+      this.batchPool,
+      false,
+      this.isLowPowerShading()
+    );
+    this.tokensBatch.group = built.group;
+    this.tokensBatch.geometries = built.geometries;
+    this.tokensBatch.hiddenSourceMeshes = built.hiddenSourceMeshes;
+    this.tilesGroup.add(built.group);
+  }
+
+  private rebuildWorldStaticBatch(): void {
+    clearStaticBatch(this.worldStaticBatch, this.boardRoot, true);
+    this.worldStaticBatchDirty = false;
+    const sources: THREE.Object3D[] = [];
+    for (const p of this.portEntries.values()) {
+      sources.push(p.group);
+    }
+    for (const s of this.siteEntries.values()) {
+      sources.push(s.group);
+    }
+    for (const m of this.markerEntries.values()) {
+      sources.push(m.group);
+    }
+    if (sources.length === 0) {
+      return;
+    }
+    const built = buildCrossGroupStaticBatch(
+      sources,
+      this.batchPool,
+      true,
+      this.isLowPowerShading()
+    );
+    this.worldStaticBatch.group = built.group;
+    this.worldStaticBatch.geometries = built.geometries;
+    this.worldStaticBatch.hiddenSourceMeshes = built.hiddenSourceMeshes;
+    this.boardRoot.add(built.group);
+  }
+
+  private rebuildPiecesStaticBatch(): void {
+    clearStaticBatch(this.piecesStaticBatch, this.boardRoot, true);
+    this.piecesBatchDirty = false;
+    const sources: THREE.Object3D[] = [];
+    let anyUnsettled = false;
+
+    for (const b of this.buildingEntries.values()) {
+      if (b.unsettledSec <= 0) {
+        sources.push(b.group);
+      } else {
+        anyUnsettled = true;
+      }
+    }
+    for (const r of this.routeEntries.values()) {
+      if (r.routeType === "road") {
+        if (r.unsettledSec <= 0) {
+          sources.push(r.group);
+        } else {
+          anyUnsettled = true;
+        }
+      } else if (r.unsettledSec > 0) {
+        anyUnsettled = true;
+      }
+    }
+    this.hasUnsettledPieces = anyUnsettled;
+
+    if (sources.length === 0) {
+      return;
+    }
+    const built = buildCrossGroupStaticBatch(
+      sources,
+      this.batchPool,
+      false,
+      this.isLowPowerShading()
+    );
+    this.piecesStaticBatch.group = built.group;
+    this.piecesStaticBatch.geometries = built.geometries;
+    this.piecesStaticBatch.hiddenSourceMeshes = built.hiddenSourceMeshes;
+    this.boardRoot.add(built.group);
+  }
+
   private clearTileLayer(): void {
+    clearStaticBatch(this.tilesBatch, this.tilesGroup, false);
+    clearStaticBatch(this.tokensBatch, this.tilesGroup, false);
+    this.tilesBatchDirty = false;
+    this.tokensBatchDirty = false;
+    this.hasUnsettledTokens = false;
+    this.highlightedTokenSig = "";
+
     for (const entry of this.tileEntries.values()) {
       entry.tokenHandle?.dispose();
       this.tilesGroup.remove(entry.group);
@@ -1017,35 +1410,47 @@ export class SceneEngine {
 
   private clearAllBoardLayers(): void {
     this.clearTileLayer();
+    clearStaticBatch(this.worldStaticBatch, this.boardRoot, false);
+    clearStaticBatch(this.piecesStaticBatch, this.boardRoot, false);
+    this.worldStaticBatchDirty = false;
+    this.piecesBatchDirty = false;
+    this.hasUnsettledPieces = false;
 
     for (const entry of this.portEntries.values()) {
       this.portsGroup.remove(entry.group);
+      disposeNonSharedTree(entry.group);
     }
     this.portEntries.clear();
 
     for (const entry of this.routeEntries.values()) {
       this.routesGroup.remove(entry.group);
+      disposeNonSharedTree(entry.group);
     }
     this.routeEntries.clear();
 
     for (const entry of this.buildingEntries.values()) {
       this.buildingsGroup.remove(entry.group);
+      disposeNonSharedTree(entry.group);
     }
     this.buildingEntries.clear();
 
     for (const entry of this.siteEntries.values()) {
       this.sitesGroup.remove(entry.group);
+      disposeNonSharedTree(entry.group);
     }
     this.siteEntries.clear();
+    this.siteTooltipColliders = [];
 
     for (const entry of this.markerEntries.values()) {
       this.markersGroup.remove(entry.group);
+      disposeNonSharedTree(entry.group);
     }
     this.markerEntries.clear();
 
     if (this.pirateCoveHalo && this.pirateCoveHalo.material instanceof THREE.Material) {
       this.pirateCoveHalo.material.dispose();
     }
+    disposeNonSharedTree(this.occupantsGroup);
     this.occupantsGroup.clear();
     this.robberMesh = null;
     this.robberHasPosition = false;
@@ -1103,19 +1508,25 @@ export class SceneEngine {
             existing.tokenHandle.dispose();
             delete existing.tokenHandle;
           }
+          existing.tokenUnsettledSec = 0;
           if (nextToken !== null) {
             const handle = this.tokenAndFrame.createToken(nextToken);
             existing.group.add(handle.group);
             existing.tokenHandle = handle;
             if (animateDiff && !this.reducedMotion) {
+              existing.tokenUnsettledSec = 0.38;
+              this.hasUnsettledTokens = true;
               this.effects.triggerDropIn(handle.group, 0.7, 0.3);
             }
           }
           existing.tokenValue = nextToken;
+          this.tokensBatchDirty = true;
         }
         continue;
       }
 
+      this.tilesBatchDirty = true;
+      this.tokensBatchDirty = true;
       const wasFogHidden = existing?.hidden === true;
       if (existing) {
         existing.tokenHandle?.dispose();
@@ -1148,6 +1559,7 @@ export class SceneEngine {
         group: built.group,
         ...(built.updater ? { updater: built.updater } : {}),
         ...(tokenHandle ? { tokenHandle } : {}),
+        tokenUnsettledSec: 0,
         worldX: pt.x,
         worldZ: pt.z
       };
@@ -1169,6 +1581,8 @@ export class SceneEngine {
         this.tilesGroup.remove(entry.group);
         disposeNonSharedTree(entry.group);
         this.tileEntries.delete(id);
+        this.tilesBatchDirty = true;
+        this.tokensBatchDirty = true;
       }
     }
 
@@ -1202,17 +1616,21 @@ export class SceneEngine {
       }
       if (existing) {
         this.portsGroup.remove(existing.group);
+        disposeNonSharedTree(existing.group);
         this.portEntries.delete(port.id);
       }
       const group = this.worldEntities.createHarbor(port, board, this.currentOrigin);
       this.portsGroup.add(group);
       this.portEntries.set(port.id, { key, group });
+      this.worldStaticBatchDirty = true;
     }
 
     for (const [id, entry] of this.portEntries.entries()) {
       if (!nextIds.has(id)) {
         this.portsGroup.remove(entry.group);
+        disposeNonSharedTree(entry.group);
         this.portEntries.delete(id);
+        this.worldStaticBatchDirty = true;
       }
     }
   }
@@ -1306,8 +1724,11 @@ export class SceneEngine {
       if (!ownedEdgeIds.has(edgeId)) {
         if (entry.routeType === "ship" || entry.routeType === "warship") {
           removedShipsByOwner.set(entry.ownerId, entry);
+        } else {
+          this.piecesBatchDirty = true;
         }
         this.routesGroup.remove(entry.group);
+        disposeNonSharedTree(entry.group);
         this.routeEntries.delete(edgeId);
       }
     }
@@ -1332,7 +1753,11 @@ export class SceneEngine {
 
       const wasUpgrade = existing !== undefined;
       if (existing) {
+        if (existing.routeType === "road") {
+          this.piecesBatchDirty = true;
+        }
         this.routesGroup.remove(existing.group);
+        disposeNonSharedTree(existing.group);
         this.routeEntries.delete(edge.id);
       }
 
@@ -1350,7 +1775,14 @@ export class SceneEngine {
       this.routesGroup.add(meshGroup);
 
       const worldPos = new THREE.Vector3(placement.x, placement.y, placement.z);
-      const bobPhase = (placement.x * 0.7 + placement.z * 0.9);
+      const bobPhase = placement.x * 0.7 + placement.z * 0.9;
+      const unsettledSec = animateDiff && !this.reducedMotion ? 0.5 : 0;
+      if (unsettledSec > 0) {
+        this.hasUnsettledPieces = true;
+      }
+      if (routeType === "road") {
+        this.piecesBatchDirty = true;
+      }
       this.routeEntries.set(edge.id, {
         key,
         group: meshGroup,
@@ -1359,10 +1791,11 @@ export class SceneEngine {
         routeType,
         worldPos,
         baseY: placement.y,
-        bobPhase
+        bobPhase,
+        unsettledSec
       });
 
-      if (animateDiff) {
+      if (animateDiff && !this.reducedMotion) {
         const movedFrom = !wasUpgrade ? removedShipsByOwner.get(edge.ownerId) : undefined;
         if (movedFrom && (routeType === "ship" || routeType === "warship")) {
           removedShipsByOwner.delete(edge.ownerId);
@@ -1405,6 +1838,7 @@ export class SceneEngine {
       }
       if (existing) {
         this.buildingsGroup.remove(existing.group);
+        disposeNonSharedTree(existing.group);
         this.buildingEntries.delete(vertex.id);
       }
 
@@ -1415,14 +1849,21 @@ export class SceneEngine {
           : this.pieceFactory.createSettlement(building.color);
 
       // Subtle organic facing variation so villages feel handcrafted
-      const yaw = Math.atan2(-pt.x, -pt.z) * 0.25 + ((vertex.id.charCodeAt(vertex.id.length - 1) % 6) * Math.PI) / 3;
+      const yaw =
+        Math.atan2(-pt.x, -pt.z) * 0.25 +
+        ((vertex.id.charCodeAt(vertex.id.length - 1) % 6) * Math.PI) / 3;
       meshGroup.rotation.y = yaw;
       meshGroup.position.set(pt.x, BUILDING_BASE_Y, pt.z);
       this.buildingsGroup.add(meshGroup);
 
-      this.buildingEntries.set(vertex.id, { key, group: meshGroup });
+      const unsettledSec = animateDiff && !this.reducedMotion ? 0.5 : 0;
+      if (unsettledSec > 0) {
+        this.hasUnsettledPieces = true;
+      }
+      this.piecesBatchDirty = true;
+      this.buildingEntries.set(vertex.id, { key, group: meshGroup, unsettledSec });
 
-      if (animateDiff) {
+      if (animateDiff && !this.reducedMotion) {
         this.effects.triggerDropIn(meshGroup, 1.15, 0.42);
       }
     }
@@ -1430,7 +1871,9 @@ export class SceneEngine {
     for (const [id, entry] of this.buildingEntries.entries()) {
       if (!occupiedVertexIds.has(id)) {
         this.buildingsGroup.remove(entry.group);
+        disposeNonSharedTree(entry.group);
         this.buildingEntries.delete(id);
+        this.piecesBatchDirty = true;
       }
     }
   }
@@ -1477,6 +1920,7 @@ export class SceneEngine {
 
       if (existing) {
         this.sitesGroup.remove(existing.group);
+        disposeNonSharedTree(existing.group);
         this.siteEntries.delete(site.id);
       }
 
@@ -1503,8 +1947,18 @@ export class SceneEngine {
           break;
       }
 
+      if (site.vertexId && (site.type === "wonder" || site.type === "village" || site.type === "fortress")) {
+        const tipCol = new THREE.Mesh(this.vertexColliderGeo, this.invisibleMat);
+        tipCol.position.y = 0.35;
+        const pickData: PickTargetData = { kind: "vertex", id: site.vertexId };
+        tipCol.userData.pickTarget = pickData;
+        tipCol.userData.siteTooltipCollider = true;
+        group.add(tipCol);
+      }
+
       group.position.set(pt.x, BUILDING_BASE_Y, pt.z);
       this.sitesGroup.add(group);
+      this.worldStaticBatchDirty = true;
       this.siteEntries.set(site.id, {
         key,
         type: site.type,
@@ -1542,11 +1996,13 @@ export class SceneEngine {
         const prevProgress = existing?.progress ?? 0;
         if (existing) {
           this.sitesGroup.remove(existing.group);
+          disposeNonSharedTree(existing.group);
           this.siteEntries.delete(site.id);
         }
         const group = this.worldEntities.createWonder(site);
         group.position.set(x, WATER_LEVEL_Y + 0.14, rowZ);
         this.sitesGroup.add(group);
+        this.worldStaticBatchDirty = true;
         this.siteEntries.set(site.id, {
           key,
           type: "wonder",
@@ -1564,9 +2020,21 @@ export class SceneEngine {
     for (const [id, entry] of this.siteEntries.entries()) {
       if (!allSites.has(id)) {
         this.sitesGroup.remove(entry.group);
+        disposeNonSharedTree(entry.group);
         this.siteEntries.delete(id);
+        this.worldStaticBatchDirty = true;
       }
     }
+
+    const tooltipCols: THREE.Object3D[] = [];
+    for (const entry of this.siteEntries.values()) {
+      entry.group.traverse((child) => {
+        if (child.userData.siteTooltipCollider === true) {
+          tooltipCols.push(child);
+        }
+      });
+    }
+    this.siteTooltipColliders = tooltipCols;
   }
 
   private syncMarkers(board: BoardView): void {
@@ -1609,17 +2077,21 @@ export class SceneEngine {
       }
       if (existing) {
         this.markersGroup.remove(existing.group);
+        disposeNonSharedTree(existing.group);
         this.markerEntries.delete(marker.id);
       }
       const group = this.worldEntities.createScenarioMarker(marker, board, this.currentOrigin);
       this.markersGroup.add(group);
       this.markerEntries.set(marker.id, { key, group });
+      this.worldStaticBatchDirty = true;
     }
 
     for (const [id, entry] of this.markerEntries.entries()) {
       if (!nextIds.has(id)) {
         this.markersGroup.remove(entry.group);
+        disposeNonSharedTree(entry.group);
         this.markerEntries.delete(id);
+        this.worldStaticBatchDirty = true;
       }
     }
   }
@@ -1774,6 +2246,10 @@ export class SceneEngine {
 
   private clearGhostsLayer(): void {
     this.ghostsGroup.clear();
+    for (const im of this.ghostInstancedMeshes) {
+      im.dispose();
+    }
+    this.ghostInstancedMeshes = [];
     for (const mat of this.ghostBatchMaterials) {
       mat.dispose();
     }
@@ -1844,48 +2320,57 @@ export class SceneEngine {
       });
       this.ghostBatchMaterials.push(ringMat);
 
-      let idx = 0;
+      const validVertices: VertexView[] = [];
       for (const vertexId of highlights.vertexIds) {
-        const vertex = vertexById.get(vertexId);
-        if (!vertex) {
-          continue;
+        const v = vertexById.get(vertexId);
+        if (v) {
+          validVertices.push(v);
         }
-        const pt = boardToWorld(vertex.x, vertex.y, this.currentOrigin);
-        const pickKey = `vertex:${vertexId}`;
+      }
 
-        // Glowing ground ring
-        const ringHolder = new THREE.Group();
-        ringHolder.userData.engineOwned = true;
-        const ring = new THREE.Mesh(this.vertexRingGeo, ringMat);
-        ring.position.set(pt.x, BUILDING_BASE_Y + 0.04, pt.z);
-        ringHolder.add(ring);
-        this.ghostsGroup.add(ringHolder);
+      if (validVertices.length > 0) {
+        const ringInstanced = new THREE.InstancedMesh(
+          this.vertexRingGeo,
+          ringMat,
+          validVertices.length
+        );
+        ringInstanced.frustumCulled = false;
+        const dummy = new THREE.Matrix4();
+        validVertices.forEach((vertex, idx) => {
+          const pt = boardToWorld(vertex.x, vertex.y, this.currentOrigin);
+          const pickKey = `vertex:${vertex.id}`;
 
-        // 3D translucent placement ghost from PieceFactory
-        const ghost = this.pieceFactory.createPlacementGhost(ghostKind, highlights.activePlayerColor);
-        const baseY = BUILDING_BASE_Y + 0.05;
-        ghost.position.set(pt.x, baseY, pt.z);
-        this.ghostsGroup.add(ghost);
+          dummy.makeTranslation(pt.x, BUILDING_BASE_Y + 0.04, pt.z);
+          ringInstanced.setMatrixAt(idx, dummy);
 
-        this.ghostAnimEntries.push({
-          pickKey,
-          group: ghost,
-          baseY,
-          phase: idx * 0.45,
-          isRingOnly: false
+          // 3D translucent placement ghost from PieceFactory
+          const ghost = this.pieceFactory.createPlacementGhost(
+            ghostKind,
+            highlights.activePlayerColor
+          );
+          const baseY = BUILDING_BASE_Y + 0.05;
+          ghost.position.set(pt.x, baseY, pt.z);
+          this.ghostsGroup.add(ghost);
+
+          this.ghostAnimEntries.push({
+            pickKey,
+            group: ghost,
+            baseY,
+            phase: idx * 0.45,
+            isRingOnly: false
+          });
+
+          // Generous invisible collider
+          const colMesh = new THREE.Mesh(this.vertexColliderGeo, this.invisibleMat);
+          colMesh.position.set(pt.x, BUILDING_BASE_Y + 0.28, pt.z);
+          const pickData: PickTargetData = { kind: "vertex", id: vertex.id };
+          colMesh.userData.pickTarget = pickData;
+          this.ghostsGroup.add(colMesh);
+          colliders.push(colMesh);
         });
-
-        // Generous invisible collider
-        const colHolder = new THREE.Group();
-        colHolder.userData.engineOwned = true;
-        const colMesh = new THREE.Mesh(this.vertexColliderGeo, this.invisibleMat);
-        colMesh.position.set(pt.x, BUILDING_BASE_Y + 0.28, pt.z);
-        const pickData: PickTargetData = { kind: "vertex", id: vertexId };
-        colMesh.userData.pickTarget = pickData;
-        colHolder.add(colMesh);
-        this.ghostsGroup.add(colHolder);
-        colliders.push(colMesh);
-        idx += 1;
+        ringInstanced.instanceMatrix.needsUpdate = true;
+        this.ghostsGroup.add(ringInstanced);
+        this.ghostInstancedMeshes.push(ringInstanced);
       }
     }
 
@@ -2135,6 +2620,7 @@ export class SceneEngine {
       }
     }
 
+    const activeIds: string[] = [];
     for (const [tileId, entry] of this.tileEntries.entries()) {
       if (!entry.tokenHandle) {
         continue;
@@ -2144,6 +2630,16 @@ export class SceneEngine {
         entry.tokenHandle.value === roll &&
         !robberTileIds.has(tileId);
       entry.tokenHandle.setHighlighted(active);
+      if (active) {
+        activeIds.push(tileId);
+      }
+    }
+
+    const nextSig = activeIds.join(",");
+    if (this.tokensBatchDirty || nextSig !== this.highlightedTokenSig) {
+      this.highlightedTokenSig = nextSig;
+      this.boardRoot.updateMatrixWorld(true);
+      this.rebuildTokensBatch();
     }
   }
 
@@ -2151,6 +2647,7 @@ export class SceneEngine {
     if (this.disposed) {
       return;
     }
+    this.canvasRect = null;
     const width = Math.max(1, this.container.clientWidth || window.innerWidth || 1280);
     const height = Math.max(1, this.container.clientHeight || window.innerHeight || 720);
     if (width === this.cssWidth && height === this.cssHeight) {
@@ -2159,28 +2656,86 @@ export class SceneEngine {
     this.cssWidth = width;
     this.cssHeight = height;
 
+    this.applyEffectivePixelRatio();
     this.renderer.setSize(width, height, false);
     this.cameraRig.setAspect(width / height);
   }
 
+  private updateDynamicResolution(rawFrameMs: number): void {
+    if (this.drsWarmupFrames > 0) {
+      this.drsWarmupFrames -= 1;
+      return;
+    }
+    if (rawFrameMs <= 0 || rawFrameMs > 140) {
+      return;
+    }
+
+    this.emaFrameMs = this.emaFrameMs * 0.9 + rawFrameMs * 0.1;
+    this.drsSampleFrames += 1;
+    if (this.drsSampleFrames < 45) {
+      return;
+    }
+    this.drsSampleFrames = 0;
+
+    if (this.emaFrameMs > 24.0) {
+      this.drsFastWindows = 0;
+      if (this.drsScale > 0.65) {
+        this.drsScale = Math.max(0.65, this.drsScale - 0.12);
+        this.applyEffectivePixelRatio();
+        this.renderer.setSize(this.cssWidth, this.cssHeight, false);
+      }
+      if (
+        this.emaFrameMs > 30.0 &&
+        this.renderer.shadowMap.enabled &&
+        !this.drsShadowsSuppressed
+      ) {
+        this.drsShadowsSuppressed = true;
+        this.syncShadowPipeline(false, this.currentQualityProfile.softShadows);
+      }
+      return;
+    }
+
+    if (!this.isSoftwareRenderer && this.emaFrameMs < 11.5 && (this.drsScale < 1.0 || this.drsShadowsSuppressed)) {
+      this.drsFastWindows += 1;
+      if (this.drsFastWindows >= 2) {
+        this.drsFastWindows = 0;
+        this.drsScale = Math.min(1.0, this.drsScale + 0.1);
+        this.applyEffectivePixelRatio();
+        this.renderer.setSize(this.cssWidth, this.cssHeight, false);
+        if (
+          this.drsScale >= 0.99 &&
+          this.drsShadowsSuppressed &&
+          this.currentQualityProfile.shadowsEnabled
+        ) {
+          this.drsShadowsSuppressed = false;
+          this.syncShadowPipeline(true, this.currentQualityProfile.softShadows);
+        }
+      }
+    } else {
+      this.drsFastWindows = 0;
+    }
+  }
+
   private startLoop(): void {
-    if (this.rafId !== null || this.disposed || this.contextLost) {
+    if (this.rafId !== null || this.disposed || this.contextLost || this.pageHidden) {
       return;
     }
     this.lastFrameMs = performance.now();
     const tick = (nowMs: number): void => {
-      if (this.disposed || this.contextLost) {
+      if (this.disposed || this.contextLost || this.pageHidden) {
         this.rafId = null;
         return;
       }
       this.rafId = window.requestAnimationFrame(tick);
 
-      const deltaSec = Math.min(0.05, Math.max(0.0001, (nowMs - this.lastFrameMs) / 1000));
+      const rawFrameMs = nowMs - this.lastFrameMs;
+      const deltaSec = Math.min(0.05, Math.max(0.0001, rawFrameMs / 1000));
       this.lastFrameMs = nowMs;
       if (!this.reducedMotion) {
         this.elapsedSec += deltaSec;
       }
 
+      this.updateDynamicResolution(rawFrameMs);
       this.updateFrame(this.elapsedSec, deltaSec);
       this.renderFrame();
     };
@@ -2188,11 +2743,67 @@ export class SceneEngine {
   }
 
   private updateFrame(elapsedSec: number, deltaSec: number): void {
+    this.processPendingHover();
+
     const rm = this.reducedMotion;
     this.oceanAndSky.update(rm ? 0 : elapsedSec);
     this.cameraRig.update(deltaSec);
     this.effects.update(elapsedSec, deltaSec);
     this.diceTray.update(deltaSec);
+
+    // Fold newly dropped-in roads/settlements/cities into the static pieces batch once their spring settles
+    if (this.hasUnsettledPieces) {
+      this.markShadowDirty();
+      let stillUnsettled = false;
+      let anyJustSettled = false;
+      for (const b of this.buildingEntries.values()) {
+        if (b.unsettledSec > 0) {
+          b.unsettledSec = Math.max(0, b.unsettledSec - deltaSec);
+          if (b.unsettledSec > 0) {
+            stillUnsettled = true;
+          } else {
+            anyJustSettled = true;
+          }
+        }
+      }
+      for (const r of this.routeEntries.values()) {
+        if (r.unsettledSec > 0) {
+          r.unsettledSec = Math.max(0, r.unsettledSec - deltaSec);
+          if (r.unsettledSec > 0) {
+            stillUnsettled = true;
+          } else if (r.routeType === "road") {
+            anyJustSettled = true;
+          }
+        }
+      }
+      this.hasUnsettledPieces = stillUnsettled;
+      if (anyJustSettled) {
+        this.boardRoot.updateMatrixWorld(true);
+        this.rebuildPiecesStaticBatch();
+        this.markShadowDirty();
+      }
+    }
+
+    // Fold newly dropped-in number tokens into tokensBatch once their drop-in finishes
+    if (this.hasUnsettledTokens) {
+      let stillUnsettledTokens = false;
+      let anyTokenJustSettled = false;
+      for (const entry of this.tileEntries.values()) {
+        if (entry.tokenUnsettledSec > 0) {
+          entry.tokenUnsettledSec = Math.max(0, entry.tokenUnsettledSec - deltaSec);
+          if (entry.tokenUnsettledSec > 0) {
+            stillUnsettledTokens = true;
+          } else {
+            anyTokenJustSettled = true;
+          }
+        }
+      }
+      this.hasUnsettledTokens = stillUnsettledTokens;
+      if (anyTokenJustSettled) {
+        this.boardRoot.updateMatrixWorld(true);
+        this.rebuildTokensBatch();
+      }
+    }
 
     // Per-tile biome animations (frozen under prefers-reduced-motion) & rolled token pulse
     if (!rm) {
@@ -2218,11 +2829,19 @@ export class SceneEngine {
     // Smooth occupant glide (snaps instantly under prefers-reduced-motion)
     const glideAlpha = rm ? 1 : 1 - Math.exp(-8.5 * deltaSec);
     if (this.robberMesh && this.robberMesh.visible) {
-      this.robberMesh.position.lerp(this.robberTargetPos, glideAlpha);
+      if (this.robberMesh.position.distanceToSquared(this.robberTargetPos) > 0.0004) {
+        this.robberMesh.position.lerp(this.robberTargetPos, glideAlpha);
+        this.markShadowDirty();
+      }
     }
     if (this.pirateMesh && this.pirateMesh.visible) {
-      this.pirateMesh.position.x = THREE.MathUtils.lerp(this.pirateMesh.position.x, this.pirateTargetPos.x, glideAlpha);
-      this.pirateMesh.position.z = THREE.MathUtils.lerp(this.pirateMesh.position.z, this.pirateTargetPos.z, glideAlpha);
+      const dx = this.pirateTargetPos.x - this.pirateMesh.position.x;
+      const dz = this.pirateTargetPos.z - this.pirateMesh.position.z;
+      if (dx * dx + dz * dz > 0.0004) {
+        this.pirateMesh.position.x += dx * glideAlpha;
+        this.pirateMesh.position.z += dz * glideAlpha;
+        this.markShadowDirty();
+      }
       this.pirateMesh.position.y = rm ? this.pirateTargetPos.y : this.pirateTargetPos.y + Math.sin(elapsedSec * 2.2) * 0.028;
       this.pirateMesh.rotation.z = rm ? 0 : Math.sin(elapsedSec * 1.7) * 0.055;
     }
@@ -2312,6 +2931,7 @@ export class SceneEngine {
     this.oceanAndSky.dispose();
     this.cameraRig.dispose();
     this.diceTray.dispose();
+    this.batchPool.dispose();
 
     this.scene.clear();
     this.renderer.dispose();

@@ -1,4 +1,4 @@
-import { useId, type ReactElement } from "react";
+import { memo, useId, type ReactElement } from "react";
 import type { DevelopmentCardType, Resource } from "@hexagonia/shared";
 import { WADA } from "../theme/wadaPalette";
 
@@ -452,7 +452,7 @@ function renderResourceScene(resource: ResourceArtKind, uid: string): ReactEleme
   }
 }
 
-export function ResourceCardArt({
+export const ResourceCardArt = memo(function ResourceCardArt({
   resource,
   count,
   label,
@@ -597,7 +597,7 @@ export function ResourceCardArt({
       ) : null}
     </svg>
   );
-}
+});
 
 function renderBadgeEmblem(resource: ResourceArtKind): ReactElement {
   switch (resource) {
@@ -670,7 +670,7 @@ function renderBadgeEmblem(resource: ResourceArtKind): ReactElement {
   }
 }
 
-export function ResourceBadge({
+export const ResourceBadge = memo(function ResourceBadge({
   resource,
   size = 28,
   className,
@@ -705,7 +705,7 @@ export function ResourceBadge({
       {renderBadgeEmblem(resource)}
     </svg>
   );
-}
+});
 
 interface DevPalette {
   readonly frame: string;
@@ -895,7 +895,7 @@ function renderDevScene(cardType: DevelopmentCardType): ReactElement {
   }
 }
 
-export function DevCardArt({
+export const DevCardArt = memo(function DevCardArt({
   cardType,
   label,
   size = "md",
@@ -1005,4 +1005,4 @@ export function DevCardArt({
       )}
     </svg>
   );
-}
+});

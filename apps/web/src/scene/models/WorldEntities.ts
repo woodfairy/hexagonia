@@ -21,6 +21,10 @@ import {
   type WorldEntitiesContract,
   type WorldPoint2D
 } from "../artSpec";
+import {
+  bakeStaticSubtree,
+  createBatchMaterialPool
+} from "../core/geometryBatcher";
 import { WADA, wadaRgba } from "../../theme/wadaPalette";
 
 type WonderSite = Extract<BoardSiteView, { type: "wonder" }>;
@@ -703,12 +707,15 @@ export function createWorldEntities(): WorldEntitiesContract {
   const trackedGeometries: THREE.BufferGeometry[] = [];
   const trackedMaterials: THREE.Material[] = [];
   const trackedTextures: THREE.Texture[] = [];
+  const batchPool = createBatchMaterialPool();
 
   const trackGeo = <T extends THREE.BufferGeometry>(geo: T): T => {
+    geo.userData.shared = true;
     trackedGeometries.push(geo);
     return geo;
   };
   const trackMat = <T extends THREE.Material>(mat: T): T => {
+    mat.userData.shared = true;
     trackedMaterials.push(mat);
     return mat;
   };
@@ -1045,6 +1052,7 @@ export function createWorldEntities(): WorldEntitiesContract {
   const skiffHullGeo = trackGeo(createCorsairHullGeometry(0.38, 0.15, 0.06));
   const pennantSmGeo = trackGeo(createPennantGeometry(0.18, 0.08));
   const pennantLgGeo = trackGeo(createPennantGeometry(0.3, 0.11));
+  const signPlaneGeo = trackGeo(new THREE.PlaneGeometry(0.26, 0.26));
   const skullFlagGeo = trackGeo(new THREE.PlaneGeometry(0.3, 0.22));
   const halfDomeGeo = trackGeo(
     new THREE.SphereGeometry(1, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.5)
@@ -2322,17 +2330,19 @@ export function createWorldEntities(): WorldEntitiesContract {
       site.clothSupply,
       site.initialClothSupply
     );
-    const signBoard = new THREE.Mesh(unitBoxGeo, [
-      darkTimberMat,
-      darkTimberMat,
-      darkTimberMat,
-      darkTimberMat,
-      signMat,
-      signMat
-    ]);
-    signBoard.scale.set(0.28, 0.28, 0.035);
+    const signBoard = new THREE.Mesh(unitBoxGeo, darkTimberMat);
+    signBoard.scale.set(0.28, 0.28, 0.032);
     signBoard.position.set(signX, 0.46, signZ);
     group.add(signBoard);
+
+    const signFront = new THREE.Mesh(signPlaneGeo, signMat);
+    signFront.position.set(signX, 0.46, signZ + 0.018);
+    group.add(signFront);
+
+    const signBack = new THREE.Mesh(signPlaneGeo, signMat);
+    signBack.position.set(signX, 0.46, signZ - 0.018);
+    signBack.rotation.y = Math.PI;
+    group.add(signBack);
 
     enableShadows(group);
     return group;
@@ -2760,19 +2770,57 @@ export function createWorldEntities(): WorldEntitiesContract {
     portEmblemCache.clear();
     clothSignCache.clear();
     rewardMedallionCache.clear();
+    batchPool.dispose();
+  };
+
+  const bakeEntity = (g: THREE.Group, tagStatic = false): THREE.Group => {
+    const worldPos = g.position.clone();
+    const worldRot = g.rotation.clone();
+    const worldScale = g.scale.clone();
+    g.position.set(0, 0, 0);
+    g.rotation.set(0, 0, 0);
+    g.scale.set(1, 1, 1);
+    bakeStaticSubtree(g, batchPool, {
+      freezeMatrices: true,
+      tagBatchableStatic: tagStatic
+    });
+    g.position.copy(worldPos);
+    g.rotation.copy(worldRot);
+    g.scale.copy(worldScale);
+    return g;
   };
 
   return {
-    createRobber,
-    createPirateShip,
-    createPirateBlockadeRing,
-    createPirateCoveMarker,
-    createHarbor,
-    createWonder,
-    createClothVillage,
-    createPirateFortress,
-    createLandingBeacon,
-    createScenarioMarker,
+    createRobber(): THREE.Group {
+      return bakeEntity(createRobber());
+    },
+    createPirateShip(): THREE.Group {
+      return bakeEntity(createPirateShip());
+    },
+    createPirateBlockadeRing(): THREE.Group {
+      return bakeEntity(createPirateBlockadeRing());
+    },
+    createPirateCoveMarker(): THREE.Group {
+      return bakeEntity(createPirateCoveMarker());
+    },
+    createHarbor(port, board, origin): THREE.Group {
+      return bakeEntity(createHarbor(port, board, origin), true);
+    },
+    createWonder(site): THREE.Group {
+      return bakeEntity(createWonder(site), true);
+    },
+    createClothVillage(site): THREE.Group {
+      return bakeEntity(createClothVillage(site), true);
+    },
+    createPirateFortress(site): THREE.Group {
+      return bakeEntity(createPirateFortress(site), true);
+    },
+    createLandingBeacon(site): THREE.Group {
+      return bakeEntity(createLandingBeacon(site), true);
+    },
+    createScenarioMarker(marker, board, origin): THREE.Group {
+      return bakeEntity(createScenarioMarker(marker, board, origin), true);
+    },
     dispose
   };
 }

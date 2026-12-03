@@ -505,8 +505,31 @@ export function createMatchBoardCallbacks(): SceneInteractionCallbacks {
     },
 
     onHoverTarget(target, screenX, screenY): void {
+      const prev = hudStore.getState().hoveredTarget;
+      if (!target || (target.kind !== "pirate_frame" && target.kind !== "vertex")) {
+        if (prev !== null) {
+          hudStore.setState({ hoveredTarget: null });
+        }
+        return;
+      }
+      if (target.kind === "vertex") {
+        const snapshot = matchStore.getState().snapshot;
+        const hasTooltipSite = Boolean(
+          snapshot?.board.sites?.some(
+            (entry) =>
+              entry.vertexId === target.id ||
+              (entry.type === "wonder" && (entry.markerVertexIds?.includes(target.id) ?? false))
+          )
+        );
+        if (!hasTooltipSite) {
+          if (prev !== null) {
+            hudStore.setState({ hoveredTarget: null });
+          }
+          return;
+        }
+      }
       hudStore.setState({
-        hoveredTarget: target ? { ...target, screenX, screenY } : null
+        hoveredTarget: { ...target, screenX, screenY }
       });
     }
   };

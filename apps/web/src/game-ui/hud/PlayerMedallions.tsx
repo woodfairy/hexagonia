@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactElement } from "react";
+import { memo, useEffect, useState, type ReactElement } from "react";
 import type { MatchSnapshot, PirateFortressSiteView } from "@hexagonia/shared";
 import {
   ClothIcon,
@@ -21,7 +21,7 @@ export interface PlayerMedallionsProps {
   snapshot: MatchSnapshot;
 }
 
-export function PlayerMedallions({ snapshot }: PlayerMedallionsProps): ReactElement {
+export const PlayerMedallions = memo(function PlayerMedallions({ snapshot }: PlayerMedallionsProps): ReactElement {
   const { t } = useI18n();
   const onlineUserIds = useStore(matchStore, (s) => s.onlineUserIds);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -248,4 +248,4 @@ export function PlayerMedallions({ snapshot }: PlayerMedallionsProps): ReactElem
       })}
     </aside>
   );
-}
+});
