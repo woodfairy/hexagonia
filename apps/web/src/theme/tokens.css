@@ -1,0 +1,109 @@
+/* Hexagonia — Sunlit Archipelago Tabletop Design System (Greenfield) */
+
+:root {
+  /* Typography */
+  --font-display: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, "Times New Roman", serif;
+  --font-ui: "Avenir Next", "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+
+  /* Maritime & Tabletop Surfaces */
+  --ocean-abyss: #072234;
+  --ocean-deep: #0e3a54;
+  --ocean-mid: #165678;
+  --ocean-shoal: #28889e;
+  --ocean-foam: #d9f3f2;
+
+  /* Carved Walnut Wood */
+  --wood-darkest: #1a120b;
+  --wood-dark: #281c12;
+  --wood-mid: #3c291a;
+  --wood-warm: #583c25;
+  --wood-grain: rgba(245, 212, 152, 0.08);
+  --wood-glass: rgba(31, 21, 13, 0.86);
+  --wood-glass-strong: rgba(24, 16, 10, 0.94);
+
+  /* Sunlit Parchment */
+  --parchment-light: #fbf5e6;
+  --parchment-base: #f3e6cb;
+  --parchment-aged: #e4cfa7;
+  --parchment-edge: #c7aa77;
+  --ink-primary: #24180f;
+  --ink-secondary: #533c29;
+  --ink-muted: #7a6047;
+
+  /* Burnished Brass & Gold */
+  --brass-bright: #f2c86b;
+  --brass-base: #d9a441;
+  --brass-deep: #9e6e20;
+  --brass-shadow: #5e3e0c;
+  --brass-glow: rgba(242, 200, 107, 0.38);
+
+  /* Semantic Text on Dark Wood */
+  --text-light: #fcf5e8;
+  --text-warm: #e6d4b5;
+  --text-subtle: #b49b78;
+
+  /* Resource Natural Palette */
+  --res-lumber: #2e6b3e;
+  --res-lumber-light: #5ea36a;
+  --res-brick: #b54e2c;
+  --res-brick-light: #df7b54;
+  --res-wool: #73a845;
+  --res-wool-light: #a8d474;
+  --res-grain: #d6a124;
+  --res-grain-light: #f2cc63;
+  --res-ore: #586575;
+  --res-ore-light: #93a1b2;
+  --res-gold: #e6b432;
+  --res-cloth: #7e3f7a;
+
+  /* Player Crest Colors */
+  --player-red: #c93b2b;
+  --player-blue: #2368b0;
+  --player-white: #ebe5d5;
+  --player-orange: #df771f;
+  --player-green: #2b8a4b;
+  --player-purple: #7d47a8;
+
+  /* Status Accents */
+  --status-success: #3e9d5b;
+  --status-warning: #e09928;
+  --status-danger: #c83f33;
+  --status-info: #2d8cb0;
+
+  /* Radii */
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-xl: 28px;
+  --radius-pill: 999px;
+
+  /* Elevations & Bevels */
+  --shadow-soft: 0 8px 24px rgba(10, 18, 26, 0.32);
+  --shadow-panel: 0 16px 40px rgba(7, 14, 22, 0.48), inset 0 1px 0 rgba(255, 236, 194, 0.16);
+  --shadow-parchment: 0 14px 36px rgba(15, 11, 7, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  --shadow-card: 0 8px 18px rgba(10, 8, 5, 0.45);
+  --border-brass: 1.5px solid rgba(217, 164, 65, 0.52);
+  --border-brass-strong: 2px solid rgba(242, 200, 107, 0.85);
+  --border-parchment: 1.5px solid rgba(158, 110, 32, 0.45);
+
+  /* Motion */
+  --ease-tactile: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  /* Safe-area spacing */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+
+  /* Z-index contract */
+  --z-canvas: 0;
+  --z-hud: 10;
+  --z-dock: 20;
+  --z-popover: 30;
+  --z-prompt: 40;
+  --z-modal: 50;
+  --z-toast: 60;
+}
