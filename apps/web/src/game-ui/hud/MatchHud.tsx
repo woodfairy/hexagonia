@@ -1,6 +1,9 @@
 import { useEffect, useRef, type ReactElement } from "react";
 import {
+  BUILD_COSTS,
   PIRATE_FRAME_TILE_ID,
+  hasResources,
+  type BuildCostKey,
   type MatchSnapshot,
   type PortType,
   type RobberMoveOption,
@@ -94,6 +97,11 @@ function resolveSelectedPortToken(snapshot: MatchSnapshot, hud: HudState): PortT
   return tokens[0] ?? null;
 }
 
+function canPlayerAfford(snapshot: MatchSnapshot, costKey: BuildCostKey): boolean {
+  const me = snapshot.players.find((player) => player.id === snapshot.you);
+  return me?.resources ? hasResources(me.resources, BUILD_COSTS[costKey]) : false;
+}
+
 function isEditableEventTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) {
     return false;
@@ -103,6 +111,13 @@ function isEditableEventTarget(target: EventTarget | null): boolean {
     return true;
   }
   return target.isContentEditable;
+}
+
+function isInteractiveActivationTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) {
+    return false;
+  }
+  return target.closest("button, a, [role='button'], [role='switch'], [role='tab']") !== null;
 }
 
 /**
@@ -205,9 +220,10 @@ export function createMatchBoardCallbacks(): SceneInteractionCallbacks {
         }
       }
 
-      // 7. Quick settlement placement when no tool is armed and only settlement is legal
+      // 7. Quick settlement placement when no tool is armed, affordable, and only settlement is legal
       if (
         hud.activeTool === "none" &&
+        canPlayerAfford(snapshot, "settlement") &&
         moves.settlementVertexIds.includes(vertexId) &&
         !moves.cityVertexIds.includes(vertexId)
       ) {
@@ -362,22 +378,32 @@ export function createMatchBoardCallbacks(): SceneInteractionCallbacks {
       }
 
       // 6. Armed road tool
-      if (hud.activeTool === "road" && moves.roadEdgeIds.includes(edgeId)) {
+      if (
+        hud.activeTool === "road" &&
+        canPlayerAfford(snapshot, "road") &&
+        moves.roadEdgeIds.includes(edgeId)
+      ) {
         dispatchMatchAction({ type: "build_road", edgeId });
         clearTransientSelection();
         return;
       }
 
       // 7. Armed ship tool
-      if (hud.activeTool === "ship" && moves.shipEdgeIds.includes(edgeId)) {
+      if (
+        hud.activeTool === "ship" &&
+        canPlayerAfford(snapshot, "ship") &&
+        moves.shipEdgeIds.includes(edgeId)
+      ) {
         dispatchMatchAction({ type: "build_ship", edgeId });
         clearTransientSelection();
         return;
       }
 
-      // 8. Coastal dual choice when no tool is armed and both road & ship are legal
+      // 8. Coastal dual choice when no tool is armed and both road & ship are legal & affordable
       if (
         hud.activeTool === "none" &&
+        canPlayerAfford(snapshot, "road") &&
+        canPlayerAfford(snapshot, "ship") &&
         moves.roadEdgeIds.includes(edgeId) &&
         moves.shipEdgeIds.includes(edgeId)
       ) {
@@ -712,6 +738,15 @@ export function MatchHud({ snapshot, onLeaveMatch }: MatchHudProps): ReactElemen
 
       const lower = event.key.toLowerCase();
 
+      // When any modal/drawer/popover is open, only allow Escape (above) or 't' to close Trade
+      if (hud.openPanel !== "none") {
+        if (lower === "t" && hud.openPanel === "trade") {
+          playSfx("ui_click");
+          setOpenPanel("none");
+        }
+        return;
+      }
+
       if (lower === "c") {
         playSfx("ui_click");
         const curr = settingsStore.getState().cameraPreset;
@@ -726,13 +761,18 @@ export function MatchHud({ snapshot, onLeaveMatch }: MatchHudProps): ReactElemen
         return;
       }
 
-      if (event.key === "1" && moves.roadEdgeIds.length > 0) {
+      if (event.key === "1" && canPlayerAfford(snap, "road") && moves.roadEdgeIds.length > 0) {
         playSfx("ui_click");
         setBuildTool("road");
         return;
       }
 
-      if (event.key === "2" && isSeafarers && moves.shipEdgeIds.length > 0) {
+      if (
+        event.key === "2" &&
+        isSeafarers &&
+        canPlayerAfford(snap, "ship") &&
+        moves.shipEdgeIds.length > 0
+      ) {
         playSfx("ui_click");
         setBuildTool("ship");
         return;
@@ -744,34 +784,51 @@ export function MatchHud({ snapshot, onLeaveMatch }: MatchHudProps): ReactElemen
         return;
       }
 
-      if (event.key === "4" && moves.settlementVertexIds.length > 0) {
+      if (
+        event.key === "4" &&
+        canPlayerAfford(snap, "settlement") &&
+        moves.settlementVertexIds.length > 0
+      ) {
         playSfx("ui_click");
         setBuildTool("settlement");
         return;
       }
 
-      if (event.key === "5" && moves.cityVertexIds.length > 0) {
+      if (event.key === "5" && canPlayerAfford(snap, "city") && moves.cityVertexIds.length > 0) {
         playSfx("ui_click");
         setBuildTool("city");
         return;
       }
 
-      if (event.key === "6" && moves.canBuyDevelopmentCard) {
+      if (
+        event.key === "6" &&
+        moves.canBuyDevelopmentCard &&
+        matchStore.getState().pendingActionType === null
+      ) {
         playSfx("ui_click");
         dispatchMatchAction({ type: "buy_development_card" });
         return;
       }
 
-      if (
-        lower === "t" &&
-        (moves.canCreateTradeOffer || moves.canMaritimeTrade || hud.openPanel === "trade")
-      ) {
+      if (lower === "t" && (moves.canCreateTradeOffer || moves.canMaritimeTrade)) {
         playSfx("ui_click");
         setOpenPanel("trade");
         return;
       }
 
+      if (lower === "e" && moves.canEndTurn && matchStore.getState().pendingActionType === null) {
+        playSfx("ui_click");
+        dispatchMatchAction({ type: "end_turn" });
+        return;
+      }
+
       if (event.code === "Space" || event.key === " ") {
+        if (isInteractiveActivationTarget(event.target)) {
+          return;
+        }
+        if (matchStore.getState().pendingActionType !== null) {
+          return;
+        }
         if (moves.canRoll) {
           event.preventDefault();
           playSfx("dice_roll");

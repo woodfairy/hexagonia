@@ -501,7 +501,7 @@ try {
     hasForm: !!document.querySelector('form')
   }))()`);
   if (!titleCheck.hasCanvas || titleCheck.canvasW < 1400 || !titleCheck.hasForm) {
-    throw new Error(`TitleScreen check failed: ${JSON.stringify(titleCheck)}`);
+    throw new Error(`TitleScreen check failed: ${JSON.stringify({ titleCheck, consoleErrors })}`);
   }
   await capture("e2e-01-title-desktop.png");
 
@@ -544,12 +544,12 @@ try {
   await sleep(2200);
   const hudCheck = await cdp.evalJs(`(() => ({
     hasHud: !!document.querySelector('.hex-hud-root'),
-    hasHand: !!document.querySelector('.hex-hand-fan, .hex-dock-wrap, .hex-bottom-stage'),
+    hasHand: !!document.querySelector('.hex-resource-fan, .hex-build-dock, .hex-bottom-center'),
     canvasW: document.querySelector('canvas')?.clientWidth ?? 0,
     canvasH: document.querySelector('canvas')?.clientHeight ?? 0,
     bodySnippet: (document.body.innerText || '').slice(0, 200)
   }))()`);
-  if (!hudCheck.hasHud || hudCheck.canvasW < 1400) {
+  if (!hudCheck.hasHud || !hudCheck.hasHand || hudCheck.canvasW < 1400) {
     throw new Error(`MatchHud check failed: ${JSON.stringify({ hudCheck, startLabel })}`);
   }
   await capture("e2e-04-match-hud-desktop.png");

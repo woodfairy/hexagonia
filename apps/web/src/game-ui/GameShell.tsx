@@ -9,7 +9,7 @@ import {
   setShowcaseMode
 } from "../state/hudStore";
 import { connectMatch, leaveMatchView, matchStore } from "../state/matchStore";
-import { clearRoomState, refreshMyRooms, roomStore } from "../state/roomStore";
+import { clearRoomState, leaveRoomView, refreshMyRooms, roomStore } from "../state/roomStore";
 import { bootstrapSession, sessionStore } from "../state/sessionStore";
 import { useStore } from "../state/store";
 import { CameraIcon, CompassIcon, CloseIcon } from "../art/PieceIcons";
@@ -66,6 +66,7 @@ export function GameShell() {
   const handleLeaveMatch = useCallback(() => {
     playSfx("ui_click");
     leaveMatchView();
+    leaveRoomView();
     clearTransientSelection();
     setOpenPanel("none");
     if (sessionStore.getState().user) {
@@ -124,7 +125,7 @@ export function GameShell() {
             style={{ padding: "5px 10px", borderRadius: "var(--radius-xs)", background: "var(--wood-mid)", color: "var(--text-warm)", fontSize: 12, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 5 }}
           >
             <CameraIcon size={14} />
-            {t("settings.cameraIsometric")}
+            {t("settings.camera.isometric")}
           </button>
           <button
             type="button"
@@ -134,7 +135,7 @@ export function GameShell() {
             }}
             style={{ padding: "5px 10px", borderRadius: "var(--radius-xs)", background: "var(--wood-mid)", color: "var(--text-warm)", fontSize: 12, fontWeight: 600 }}
           >
-            {t("settings.cameraTactical")}
+            {t("settings.camera.tactical")}
           </button>
           <button
             type="button"
@@ -144,7 +145,7 @@ export function GameShell() {
             }}
             style={{ padding: "5px 10px", borderRadius: "var(--radius-xs)", background: "var(--wood-mid)", color: "var(--text-warm)", fontSize: 12, fontWeight: 600 }}
           >
-            {t("settings.cameraDramatic")}
+            {t("settings.camera.dramatic")}
           </button>
           <button
             type="button"
@@ -229,7 +230,7 @@ export function GameShell() {
               }}
             >
               <CompassIcon size={22} />
-              <span>{t("hud.reconnecting")}</span>
+              <span>{t("common.reconnecting")}</span>
             </div>
             <button
               type="button"
@@ -244,7 +245,7 @@ export function GameShell() {
                 fontSize: 13
               }}
             >
-              {t("victory.returnToHarbor")}
+              {t("victory.backToLobby")}
             </button>
           </div>
         )

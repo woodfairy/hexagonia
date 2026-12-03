@@ -282,10 +282,10 @@ function createFogMistTexture(): THREE.CanvasTexture {
     const cx = size * 0.5;
     const cy = size * 0.5;
     const grad = ctx.createRadialGradient(cx, cy, 12, cx, cy, size * 0.49);
-    grad.addColorStop(0, "rgba(232, 243, 248, 0.72)");
-    grad.addColorStop(0.58, "rgba(205, 224, 234, 0.44)");
-    grad.addColorStop(0.86, "rgba(180, 208, 222, 0.14)");
-    grad.addColorStop(1, "rgba(180, 208, 222, 0.0)");
+    grad.addColorStop(0, wadaRgba(WADA.white, 0.72));
+    grad.addColorStop(0.58, wadaRgba(WADA.nileBlue, 0.44));
+    grad.addColorStop(0.86, wadaRgba(WADA.lightGlaucousBlue, 0.14));
+    grad.addColorStop(1, wadaRgba(WADA.lightGlaucousBlue, 0.0));
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, size, size);
   }
@@ -741,17 +741,23 @@ class BiomeFactoryImpl implements BiomeFactoryContract {
     tile: TileView,
     _board: BoardView,
     _origin: BoardOrigin,
-    quality: QualityProfile
+    quality: QualityProfile,
+    isScenarioSetup = false
   ): BuiltTileResult {
     const group = new THREE.Group();
     group.name = `Tile-${tile.id}`;
 
-    // 1. Unexplored Seafarers Fog Tile
+    // 1. Empty unplaced New World scenario_setup slot (checked before Fog Islands cloud bank)
+    if (isScenarioSetup && tile.terrain === null) {
+      return this.buildEmptySetupSlot(tile, group);
+    }
+
+    // 2. Unexplored Seafarers Fog Tile
     if (tile.kind === "fog" && tile.hidden) {
       return this.buildFogTile(tile, group);
     }
 
-    // 2. Empty unplaced New World scenario_setup slot
+    // 3. Fallback empty slot if terrain is null outside fog
     if (tile.terrain === null) {
       return this.buildEmptySetupSlot(tile, group);
     }
@@ -1137,15 +1143,15 @@ class BiomeFactoryImpl implements BiomeFactoryContract {
     }
 
     // Hero beehive terracotta brick kiln with warm pulsing ember glow
-    const emberMat = new THREE.MeshStandardMaterial({
-      color: WADA.orange.num,
-      emissive: WADA.peachRed.num,
-      emissiveIntensity: 1.35,
-      roughness: 0.35
-    });
-
+    let emberMat: THREE.MeshStandardMaterial | null = null;
     const kilnPos = pickRingPoint(rng, kilnAngle, 0.25, 0.82, 1.06, 0.34);
     if (kilnPos) {
+      emberMat = new THREE.MeshStandardMaterial({
+        color: WADA.orange.num,
+        emissive: WADA.peachRed.num,
+        emissiveIntensity: 1.35,
+        roughness: 0.35
+      });
       const kiln = new THREE.Group();
       kiln.position.set(kilnPos.x, LAND_SURFACE_Y + 0.01, kilnPos.z);
       kiln.rotation.y = Math.atan2(-kilnPos.x, -kilnPos.z);
@@ -1201,7 +1207,9 @@ class BiomeFactoryImpl implements BiomeFactoryContract {
     const phase = rng() * Math.PI * 2;
     return {
       update(elapsedSec: number): void {
-        emberMat.emissiveIntensity = 1.05 + 0.45 * Math.sin(elapsedSec * 3.8 + phase);
+        if (emberMat) {
+          emberMat.emissiveIntensity = 1.05 + 0.45 * Math.sin(elapsedSec * 3.8 + phase);
+        }
       }
     };
   }

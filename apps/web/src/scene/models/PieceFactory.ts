@@ -5,7 +5,7 @@ import {
   PLAYER_PALETTES,
   type PieceFactoryContract
 } from "../artSpec";
-import { WADA } from "../../theme/wadaPalette";
+import { WADA, wadaRgba } from "../../theme/wadaPalette";
 
 type GhostKind = "road" | "ship" | "settlement" | "city" | "port" | "fortress" | "wonder";
 
@@ -124,7 +124,7 @@ function createSailTexture(
     ctx.fill();
 
     // Fine stitched border
-    ctx.strokeStyle = "rgba(85,60,35,0.28)";
+    ctx.strokeStyle = wadaRgba(WADA.vandykeBrown, 0.28);
     ctx.lineWidth = 4;
     ctx.strokeRect(8, 8, 240, 240);
   }

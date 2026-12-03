@@ -766,12 +766,12 @@
       "trade": "Negotiate trades with the active player or exchange 4:1 with the bank (3:1 or 2:1 via your harbors)."
     },
     "keyBindings": {
-      "roll": "Space — Roll Dice",
+      "roll": "Space — Roll Dice / End Turn",
       "endTurn": "E — End Turn",
       "road": "1 — Build Road",
       "ship": "2 — Build Ship",
-      "settlement": "3 — Build Settlement",
-      "city": "4 — Upgrade City",
+      "settlement": "4 — Build Settlement",
+      "city": "5 — Upgrade City",
       "trade": "T — Open Trade Hall",
       "cancel": "Esc — Cancel selection or close panel",
       "camera": "Drag — Pan & Orbit, Scroll / Pinch — Zoom"
@@ -789,6 +789,7 @@
     "editUser": "Edit",
     "deleteUser": "Delete",
     "confirmDeleteUser": "Permanently delete user {username}?",
+    "role": "Role",
     "roleUser": "Player",
     "roleAdmin": "Administrator",
     "closeRoom": "Close Room",

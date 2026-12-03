@@ -144,9 +144,9 @@ Every foreground/background typography pair in the UI passes **WCAG AA (>= 4.5:1
 ### Island Biomes (`artSpec.ts` & `BiomeFactory.ts`)
 - **Lumber (Forest):** `Cossack Green (#437742)` ground, `Deep Slate Olive (#253122)` & `Diamine Green (#1a7444)` pines, `Olive Green (#6b7140)` sun canopy, `Vandyke Brown (#4b3317)` bark, `Hay's Russet (#793327)` cabin roof.
 - **Brick (Hills):** `Burnt Sienna (#ae5224)` hills, `Cinnamon Rufous (#c27544)` clay ridges, `Madder Brown (#762c19)` kilns, `Brick Red (#a84222)` brick stacks, `Hay's Russet (#793327)` cliffs.
-- **Wool (Pasture):** `Oil Green (#819238)` hills, `Yellow Green (#afd472)` sunny meadow, `Sulpher Yellow (#f5ecc2)` sheep fleece, `Warm Gray (#a1a39a)` stone walls, `Lemon Yellow (#f8ed43)` & `Coral Red (#f58e84)` wildflowers.
-- **Grain (Fields):** `Yellow Ocher (#e2b540)` wheat base, `Naples Yellow (#fbe6a0)` sunlit stalks, `Raw Sienna (#bb7125)` furrows & mill timber, `Orange Citrine (#986f2d)` slope.
-- **Ore (Mountains):** `Dark Medici Blue (#547076)` mountain stone, `Slate Color (#34454c)` dark cliffs, `Neutral Gray (#b6bfc1)` mineral veins, `Salvia Blue (#97acc8)` crags, `White (#ffffff)` snow peaks.
+- **Wool (Pasture):** `Oil Green (#819238)` hills, `Yellow Green (#afd472)` sunny meadow, `Sulpher Yellow (#f5ecc2)` sheep fleece, `Warm Gray (#a1a39a)` stone walls, `Lemon Yellow (#f8ed43)` & `White (#ffffff)` wildflowers.
+- **Grain (Fields):** `Yellow Ocher (#e2b540)` wheat base, `Naples Yellow (#fbe6a0)` sunlit stalks, `Khaki (#bc892b)` wheat rows, `Raw Sienna (#bb7125)` mill timber, `Orange Citrine (#986f2d)` slope.
+- **Ore (Mountains):** `Dark Medici Blue (#547076)` mountain stone, `Slate Color (#34454c)` dark cliffs, `Deep Violet / Plumbeous (#70727c)` iron veins, `Salvia Blue (#97acc8)` crags, `White (#ffffff)` snow peaks.
 - **Desert:** `Isabella Color (#c5a56e)` dunes, `Ivory Buff (#ebd3a2)` sunlit sand crests, `Ochraceous Salmon (#d8a37b)` canyons, `Green Blue (#099197)` oasis water.
 - **Gold River:** `Khaki (#bc892b)` canyon floor, `Sepia (#644b1e)` rock strata, `Orange Yellow (#fcb315)` gold veins, `Cerulian Blue (#0093a5)` river water.
 - **Sea Tile:** `Antwarp Blue (#007190)` / `Vandar Poel's Blue (#064f6e)` / `Green Blue (#099197)` / `Nile Blue (#bce4e5)`.

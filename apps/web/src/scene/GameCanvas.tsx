@@ -1,6 +1,9 @@
 import { useEffect, useRef } from "react";
 import {
+  BUILD_COSTS,
   PIRATE_FRAME_TILE_ID,
+  hasResources,
+  type BuildCostKey,
   type MatchSnapshot,
   type PlayerColor,
   type RoutePlacementOption,
@@ -32,15 +35,30 @@ function resolveActivePlayerColor(snapshot: MatchSnapshot): PlayerColor {
   return current?.color ?? "red";
 }
 
+function canAffordBuild(snapshot: MatchSnapshot, costKey: BuildCostKey): boolean {
+  const you = snapshot.players.find((p) => p.id === snapshot.you);
+  return you?.resources ? hasResources(you.resources, BUILD_COSTS[costKey]) : false;
+}
+
 function classifyRouteOptions(
   fallbackEdgeIds: readonly string[],
   options: readonly RoutePlacementOption[]
 ): {
   edgeIds: Set<string>;
   edgeKind: BoardHighlights["edgeKind"];
+  edgeKindById: Map<string, "road" | "ship" | "coastal_choice">;
 } {
   const edgeIds = new Set<string>(fallbackEdgeIds);
   const typesByEdge = new Map<string, Set<"road" | "ship">>();
+
+  for (const id of fallbackEdgeIds) {
+    let set = typesByEdge.get(id);
+    if (!set) {
+      set = new Set<"road" | "ship">();
+      typesByEdge.set(id, set);
+    }
+    set.add("road");
+  }
 
   for (const opt of options) {
     edgeIds.add(opt.edgeId);
@@ -52,36 +70,36 @@ function classifyRouteOptions(
     set.add(opt.routeType);
   }
 
+  const edgeKindById = new Map<string, "road" | "ship" | "coastal_choice">();
   if (edgeIds.size === 0) {
-    return { edgeIds, edgeKind: "none" };
+    return { edgeIds, edgeKind: "none", edgeKindById };
   }
 
   let hasDualCoastal = false;
   let hasShip = false;
   let hasRoad = false;
 
-  for (const types of typesByEdge.values()) {
-    if (types.has("road") && types.has("ship")) {
+  for (const [edgeId, types] of typesByEdge.entries()) {
+    const dual = types.has("road") && types.has("ship");
+    if (dual) {
       hasDualCoastal = true;
-    }
-    if (types.has("ship")) {
+      edgeKindById.set(edgeId, "coastal_choice");
+    } else if (types.has("ship")) {
       hasShip = true;
-    }
-    if (types.has("road")) {
+      edgeKindById.set(edgeId, "ship");
+    } else {
       hasRoad = true;
+      edgeKindById.set(edgeId, "road");
     }
   }
 
-  if (hasDualCoastal) {
-    return { edgeIds, edgeKind: "coastal_choice" };
-  }
-  if (hasShip && !hasRoad && fallbackEdgeIds.length === 0) {
-    return { edgeIds, edgeKind: "ship" };
-  }
-  if (hasShip && !hasRoad && typesByEdge.size === edgeIds.size) {
-    return { edgeIds, edgeKind: "ship" };
-  }
-  return { edgeIds, edgeKind: "road" };
+  const edgeKind: BoardHighlights["edgeKind"] = hasDualCoastal
+    ? "coastal_choice"
+    : hasShip && !hasRoad
+      ? "ship"
+      : "road";
+
+  return { edgeIds, edgeKind, edgeKindById };
 }
 
 /**
@@ -157,7 +175,8 @@ export function computeBoardHighlights(
       return {
         ...base,
         edgeIds: classified.edgeIds,
-        edgeKind: classified.edgeKind
+        edgeKind: classified.edgeKind,
+        edgeKindById: classified.edgeKindById
       };
     }
     return base;
@@ -217,36 +236,49 @@ export function computeBoardHighlights(
       return {
         ...base,
         edgeIds: classified.edgeIds,
-        edgeKind: classified.edgeKind
+        edgeKind: classified.edgeKind,
+        edgeKindById: classified.edgeKindById
       };
     }
   }
 
   // 5. Active build / interaction tool during turn_action, special_build, or paired_player_action
   switch (hud.activeTool) {
-    case "road":
+    case "road": {
+      const ok = canAffordBuild(snapshot, "road") && moves.roadEdgeIds.length > 0;
       return {
         ...base,
-        edgeIds: new Set(moves.roadEdgeIds),
-        edgeKind: moves.roadEdgeIds.length > 0 ? "road" : "none"
+        edgeIds: ok ? new Set(moves.roadEdgeIds) : EMPTY_SET,
+        edgeKind: ok ? "road" : "none"
       };
+    }
 
-    case "ship":
+    case "ship": {
+      const ok = canAffordBuild(snapshot, "ship") && moves.shipEdgeIds.length > 0;
       return {
         ...base,
-        edgeIds: new Set(moves.shipEdgeIds),
-        edgeKind: moves.shipEdgeIds.length > 0 ? "ship" : "none"
+        edgeIds: ok ? new Set(moves.shipEdgeIds) : EMPTY_SET,
+        edgeKind: ok ? "ship" : "none"
       };
+    }
 
     case "move_ship": {
       const selectedId = hud.selectedShipEdgeId;
       const targets = selectedId ? moves.movableShipTargets[selectedId] : undefined;
       if (selectedId && targets && targets.length > 0) {
+        const targetSet = new Set(targets);
+        const otherMovable = new Set<string>();
+        for (const movableId of moves.movableShipEdgeIds) {
+          if (movableId !== selectedId && !targetSet.has(movableId)) {
+            otherMovable.add(movableId);
+          }
+        }
         return {
           ...base,
-          edgeIds: new Set(targets),
+          edgeIds: targetSet,
           edgeKind: "move_ship_target",
-          selectedShipEdgeId: selectedId
+          selectedShipEdgeId: selectedId,
+          ...(otherMovable.size > 0 ? { movableShipSourceIds: otherMovable } : {})
         };
       }
       return {
@@ -257,19 +289,23 @@ export function computeBoardHighlights(
       };
     }
 
-    case "settlement":
+    case "settlement": {
+      const ok = canAffordBuild(snapshot, "settlement") && moves.settlementVertexIds.length > 0;
       return {
         ...base,
-        vertexIds: new Set(moves.settlementVertexIds),
-        vertexKind: moves.settlementVertexIds.length > 0 ? "settlement" : "none"
+        vertexIds: ok ? new Set(moves.settlementVertexIds) : EMPTY_SET,
+        vertexKind: ok ? "settlement" : "none"
       };
+    }
 
-    case "city":
+    case "city": {
+      const ok = canAffordBuild(snapshot, "city") && moves.cityVertexIds.length > 0;
       return {
         ...base,
-        vertexIds: new Set(moves.cityVertexIds),
-        vertexKind: moves.cityVertexIds.length > 0 ? "city" : "none"
+        vertexIds: ok ? new Set(moves.cityVertexIds) : EMPTY_SET,
+        vertexKind: ok ? "city" : "none"
       };
+    }
 
     case "port_token": {
       const hasEdges = moves.placeablePortEdgeIds.length > 0;

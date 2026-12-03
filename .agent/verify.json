@@ -100,7 +100,8 @@
       "commands": [
         ["corepack", "pnpm", "-r", "run", "build"],
         ["corepack", "pnpm", "-r", "run", "typecheck"],
-        ["corepack", "pnpm", "-r", "run", "test"]
+        ["corepack", "pnpm", "--filter", "@hexagonia/rules", "exec", "vitest", "run"],
+        ["corepack", "pnpm", "--filter", "@hexagonia/server", "run", "test:unit"]
       ]
     }
   },

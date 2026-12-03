@@ -61,7 +61,9 @@ const OCEAN_FRAGMENT_SHADER = /* glsl */ `
   uniform vec3 uDeepColor;
   uniform vec3 uMidColor;
   uniform vec3 uShoalColor;
+  uniform vec3 uLagoonColor;
   uniform vec3 uFoamColor;
+  uniform vec3 uSunTint;
   uniform vec3 uSkyHorizonColor;
   uniform vec3 uSkyZenithColor;
   uniform vec3 uFogColor;
@@ -142,13 +144,13 @@ const OCEAN_FRAGMENT_SHADER = /* glsl */ `
 
     vec3 waterCol = mix(uDeepColor, uMidColor, clamp(radialShallow * 0.78 + 0.14, 0.0, 1.0));
     waterCol = mix(waterCol, uShoalColor, shoalFactor * 0.88);
-    waterCol = mix(waterCol, vec3(0.32, 0.76, 0.78), innerLagoon * 0.48);
+    waterCol = mix(waterCol, uLagoonColor, innerLagoon * 0.48);
 
     // Subtle sunlit underwater caustics in shallow turquoise water
     float causticA = valueNoise(p * 2.6 + vec2(uTime * 0.42, uTime * 0.27));
     float causticB = valueNoise(p * 3.4 - vec2(uTime * 0.31, -uTime * 0.38));
     float caustics = smoothstep(0.58, 0.92, causticA * causticB * 1.9);
-    waterCol += vec3(0.18, 0.30, 0.28) * caustics * shoalFactor * 0.48;
+    waterCol += uLagoonColor * caustics * shoalFactor * 0.24;
 
     // Procedural perturbed surface normal
     float eps = 0.085;
@@ -171,7 +173,7 @@ const OCEAN_FRAGMENT_SHADER = /* glsl */ `
 
     // Subtle sunlit subsurface scattering through wave crests
     float crestLift = smoothstep(-0.015, 0.032, vWaveHeight);
-    waterCol += vec3(0.04, 0.13, 0.14) * crestLift * (0.4 + 0.6 * radialShallow);
+    waterCol += uLagoonColor * crestLift * 0.14 * (0.4 + 0.6 * radialShallow);
 
     vec3 color = mix(waterCol, skyRefl, clamp(fresnel * 0.72 + 0.06, 0.0, 0.85));
 
@@ -179,8 +181,7 @@ const OCEAN_FRAGMENT_SHADER = /* glsl */ `
     float NdotH = max(dot(N, H), 0.0);
     float specTight = pow(NdotH, 165.0) * 1.35;
     float specBroad = pow(NdotH, 24.0) * 0.22;
-    vec3 sunTint = vec3(1.0, 0.93, 0.76);
-    color += sunTint * (specTight + specBroad) * (1.0 - smoothstep(75.0, 165.0, distFromCenter) * 0.55);
+    color += uSunTint * (specTight + specBroad) * (1.0 - smoothstep(75.0, 165.0, distFromCenter) * 0.55);
 
     // Animated white shoreline surf lace & gentle rolling foam rings
     float surfWave = sin(organicCoast * 15.0 - uTime * 2.3 + organicNoise * 4.2);
@@ -217,6 +218,8 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
   uniform vec3 uHorizonColor;
   uniform vec3 uMidSkyColor;
   uniform vec3 uZenithColor;
+  uniform vec3 uSunGlowColor;
+  uniform vec3 uCloudColor;
 
   varying vec3 vDir;
 
@@ -256,12 +259,12 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
     vec3 col = mix(uHorizonColor, uMidSkyColor, smoothstep(0.0, 0.24, elev));
     col = mix(col, uZenithColor, smoothstep(0.20, 0.78, elev));
 
-    // Warm golden glow near the sun azimuth
+    // Warm golden glow near the sun azimuth (Sanzo Wada Naples Yellow & Sulpher Yellow)
     vec3 sunD = normalize(uSunDir);
     float sunAmt = max(dot(dir, sunD), 0.0);
-    col += vec3(1.0, 0.84, 0.56) * pow(sunAmt, 6.0) * 0.26;
-    col += vec3(1.0, 0.94, 0.80) * pow(sunAmt, 42.0) * 0.45;
-    col += vec3(1.0, 0.98, 0.92) * smoothstep(0.9985, 0.9996, sunAmt) * 0.95;
+    col += uSunGlowColor * pow(sunAmt, 6.0) * 0.26;
+    col += uHorizonColor * pow(sunAmt, 42.0) * 0.45;
+    col += uCloudColor * smoothstep(0.9985, 0.9996, sunAmt) * 0.95;
 
     // Soft drifting high-altitude clouds projected onto upper sky hemisphere
     if (dir.y > 0.04) {
@@ -269,7 +272,7 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
       skyUv += vec2(uTime * 0.0085, uTime * 0.0035);
       float c = cloudFbm(skyUv * 1.4);
       float cloudMask = smoothstep(0.54, 0.80, c) * smoothstep(0.04, 0.22, dir.y) * (1.0 - smoothstep(0.62, 0.95, dir.y));
-      vec3 cloudColor = mix(vec3(0.98, 0.96, 0.92), vec3(1.0, 0.93, 0.82), pow(sunAmt, 3.0));
+      vec3 cloudColor = mix(uCloudColor, uHorizonColor, pow(sunAmt, 3.0));
       col = mix(col, cloudColor, cloudMask * 0.58);
     }
 
@@ -324,17 +327,11 @@ export class OceanAndSky {
     this.root.name = "OceanAndSkyRoot";
     this.scene.add(this.root);
 
-    // Subtle Wada sea-mist horizon fog matching sky dome transition seamlessly
-    this.scene.fog = new THREE.FogExp2(WADA.paleKingsBlue.num, 0.0036);
+    // Subtle Wada Light Glaucous Blue horizon fog matching docs/color-ci.md
+    this.scene.fog = new THREE.FogExp2(WADA.lightGlaucousBlue.num, 0.0036);
 
     // Rich physical environment reflections via PMREM + RoomEnvironment
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const roomEnv = new RoomEnvironment();
-    this.envRenderTarget = pmrem.fromScene(roomEnv, 0.04);
-    this.scene.environment = this.envRenderTarget.texture;
-    this.scene.environmentIntensity = 0.62;
-    roomEnv.dispose();
-    pmrem.dispose();
+    this.rebuildEnvironment(renderer);
 
     // Warm sunlit Wada Sulpher Yellow key light
     this.sunLight = new THREE.DirectionalLight(WADA.sulpherYellow.num, 2.45);
@@ -373,10 +370,12 @@ export class OceanAndSky {
         uDeepColor: { value: new THREE.Color(WADA.darkTyrianBlue.num) },
         uMidColor: { value: new THREE.Color(WADA.vandarPoelsBlue.num) },
         uShoalColor: { value: new THREE.Color(WADA.greenBlue.num) },
+        uLagoonColor: { value: new THREE.Color(WADA.veniceGreen.num) },
         uFoamColor: { value: new THREE.Color(WADA.nileBlue.num) },
+        uSunTint: { value: new THREE.Color(WADA.sulpherYellow.num) },
         uSkyHorizonColor: { value: new THREE.Color(WADA.sulpherYellow.num) },
         uSkyZenithColor: { value: new THREE.Color(WADA.olympicBlue.num) },
-        uFogColor: { value: new THREE.Color(WADA.paleKingsBlue.num) },
+        uFogColor: { value: new THREE.Color(WADA.lightGlaucousBlue.num) },
         uFogDensity: { value: 0.0036 }
       },
       depthWrite: true
@@ -398,7 +397,9 @@ export class OceanAndSky {
         uSunDir: this.uSunDir,
         uHorizonColor: { value: new THREE.Color(WADA.sulpherYellow.num) },
         uMidSkyColor: { value: new THREE.Color(WADA.paleKingsBlue.num) },
-        uZenithColor: { value: new THREE.Color(WADA.olympicBlue.num) }
+        uZenithColor: { value: new THREE.Color(WADA.olympicBlue.num) },
+        uSunGlowColor: { value: new THREE.Color(WADA.naplesYellow.num) },
+        uCloudColor: { value: new THREE.Color(WADA.white.num) }
       },
       side: THREE.BackSide,
       depthWrite: false
@@ -424,6 +425,27 @@ export class OceanAndSky {
     this.root.add(this.cloudsGroup);
 
     this.updateShadowFrustum(this.currentBoardRadius);
+  }
+
+  public rebuildEnvironment(renderer: THREE.WebGLRenderer): void {
+    if (this.envRenderTarget) {
+      if (this.scene.environment === this.envRenderTarget.texture) {
+        this.scene.environment = null;
+      }
+      this.envRenderTarget.dispose();
+      this.envRenderTarget = null;
+    }
+    if (this.sunLight?.shadow?.map) {
+      this.sunLight.shadow.map.dispose();
+      this.sunLight.shadow.map = null;
+    }
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const roomEnv = new RoomEnvironment();
+    this.envRenderTarget = pmrem.fromScene(roomEnv, 0.04);
+    this.scene.environment = this.envRenderTarget.texture;
+    this.scene.environmentIntensity = 0.62;
+    roomEnv.dispose();
+    pmrem.dispose();
   }
 
   private createOceanGeometry(subdivisions: number): THREE.PlaneGeometry {
@@ -569,7 +591,7 @@ export class OceanAndSky {
     this.cloudGeometry.dispose();
     this.cloudMaterial.dispose();
 
-    if (this.sunLight.shadow.map) {
+    if (this.sunLight?.shadow?.map) {
       this.sunLight.shadow.map.dispose();
       this.sunLight.shadow.map = null;
     }

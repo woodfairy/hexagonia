@@ -396,7 +396,7 @@ export function AdminModal({ onClose }: AdminModalProps): JSX.Element {
                 </label>
 
                 <label className="hex-field">
-                  <span className="hex-field-label">{t("admin.status")}</span>
+                  <span className="hex-field-label">{t("admin.role")}</span>
                   <select
                     className="hex-input"
                     value={newRole}

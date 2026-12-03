@@ -268,6 +268,15 @@ export async function launchActiveRoomMatch(): Promise<{ room: RoomDetails; matc
   }
 }
 
+export function leaveRoomView(): void {
+  wsClient.subscribeRoom(null);
+  roomStore.setState({
+    activeRoom: null,
+    onlineUserIds: [],
+    error: null
+  });
+}
+
 export function clearRoomState(): void {
   wsClient.subscribeRoom(null);
   roomStore.setState({

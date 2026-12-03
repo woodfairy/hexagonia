@@ -766,12 +766,12 @@
       "trade": "Handle frei mit dem aktiven Spieler oder nutze 4:1-Bankhandel (3:1 bzw. 2:1 mit eigenen Häfen)."
     },
     "keyBindings": {
-      "roll": "Leertaste — Würfeln",
+      "roll": "Leertaste — Würfeln / Zug beenden",
       "endTurn": "E — Zug beenden",
       "road": "1 — Straße bauen",
       "ship": "2 — Schiff bauen",
-      "settlement": "3 — Siedlung bauen",
-      "city": "4 — Stadt ausbauen",
+      "settlement": "4 — Siedlung bauen",
+      "city": "5 — Stadt ausbauen",
       "trade": "T — Handelskontor öffnen",
       "cancel": "Esc — Auswahl oder Fenster schließen",
       "camera": "Rechtsklick / Ziehen — Drehen & Schwenken, Mausrad — Zoomen"
@@ -789,6 +789,7 @@
     "editUser": "Bearbeiten",
     "deleteUser": "Löschen",
     "confirmDeleteUser": "Benutzer {username} wirklich dauerhaft löschen?",
+    "role": "Rolle",
     "roleUser": "Spieler",
     "roleAdmin": "Administrator",
     "closeRoom": "Raum schließen",

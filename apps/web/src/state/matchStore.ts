@@ -63,18 +63,22 @@ function scheduleErrorClear(id: number): void {
 wsClient.subscribe((message) => {
   if (message.type === "match.snapshot") {
     const prev = matchStore.getState();
-    const isSameMatch = prev.activeMatchId === message.snapshot.matchId;
+    if (prev.activeMatchId !== message.snapshot.matchId) {
+      return;
+    }
     matchStore.setState({
       activeMatchId: message.snapshot.matchId,
       snapshot: message.snapshot,
-      pendingActionType: null,
-      ...(isSameMatch ? {} : { ticker: [], errorNotice: null })
+      pendingActionType: null
     });
     return;
   }
 
   if (message.type === "match.event") {
     const state = matchStore.getState();
+    if (!state.activeMatchId) {
+      return;
+    }
     const nextItem: TickerItem = {
       id: message.event.id,
       event: message.event,
@@ -98,6 +102,9 @@ wsClient.subscribe((message) => {
       ...(message.actionType ? { actionType: message.actionType } : {})
     };
     const isTerminated = message.errorCode.startsWith("match.terminated");
+    if (isTerminated) {
+      wsClient.subscribeMatch(null);
+    }
     matchStore.setState({
       pendingActionType: null,
       errorNotice: notice,

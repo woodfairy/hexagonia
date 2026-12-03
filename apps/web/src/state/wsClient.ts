@@ -62,6 +62,12 @@ class RealtimeClient {
 
   subscribeRoom(roomId: string | null): void {
     this.activeRoomId = roomId;
+    for (let i = this.pendingQueue.length - 1; i >= 0; i -= 1) {
+      const queued = this.pendingQueue[i];
+      if (queued?.type === "room.subscribe") {
+        this.pendingQueue.splice(i, 1);
+      }
+    }
     if (roomId) {
       this.send({ type: "room.subscribe", roomId });
     }
@@ -69,6 +75,15 @@ class RealtimeClient {
 
   subscribeMatch(matchId: string | null): void {
     this.activeMatchId = matchId;
+    for (let i = this.pendingQueue.length - 1; i >= 0; i -= 1) {
+      const queued = this.pendingQueue[i];
+      if (
+        queued?.type === "match.reconnect" ||
+        (queued?.type === "match.action" && queued.matchId !== matchId)
+      ) {
+        this.pendingQueue.splice(i, 1);
+      }
+    }
     if (matchId) {
       this.send({ type: "match.reconnect", matchId });
     }
@@ -92,6 +107,15 @@ class RealtimeClient {
 
   private openSocket(): void {
     this.clearTimers();
+    if (this.socket) {
+      const prev = this.socket;
+      this.socket = null;
+      try {
+        prev.close(1000, "Replacing socket");
+      } catch {
+        // Ignore close race
+      }
+    }
     wsStore.setState({
       status: this.reconnectAttempt > 0 ? "reconnecting" : "connecting"
     });
@@ -122,8 +146,9 @@ class RealtimeClient {
       while (this.pendingQueue.length > 0) {
         const queued = this.pendingQueue.shift()!;
         if (
-          (queued.type === "room.subscribe" && queued.roomId === this.activeRoomId) ||
-          (queued.type === "match.reconnect" && queued.matchId === this.activeMatchId)
+          queued.type === "room.subscribe" ||
+          queued.type === "match.reconnect" ||
+          (queued.type === "match.action" && queued.matchId !== this.activeMatchId)
         ) {
           continue;
         }
@@ -138,6 +163,9 @@ class RealtimeClient {
     });
 
     ws.addEventListener("message", (event) => {
+      if (this.socket !== ws) {
+        return;
+      }
       if (typeof event.data !== "string") {
         return;
       }
@@ -157,9 +185,10 @@ class RealtimeClient {
     });
 
     ws.addEventListener("close", (event) => {
-      if (this.socket === ws) {
-        this.socket = null;
+      if (this.socket !== ws) {
+        return;
       }
+      this.socket = null;
       this.clearTimers();
       if (!this.shouldBeConnected || event.code === 4401) {
         wsStore.setState({ status: "disconnected", latencyMs: null });
@@ -169,6 +198,9 @@ class RealtimeClient {
     });
 
     ws.addEventListener("error", () => {
+      if (this.socket !== ws) {
+        return;
+      }
       // Close event handles reconnect
     });
   }

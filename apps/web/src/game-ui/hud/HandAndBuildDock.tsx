@@ -3,6 +3,7 @@ import {
   BUILD_COSTS,
   DEVELOPMENT_CARD_TYPES,
   RESOURCES,
+  hasResources,
   totalResources,
   type BuildCostKey,
   type DevelopmentCardType,
@@ -162,11 +163,16 @@ export function HandAndBuildDock({ snapshot }: HandAndBuildDockProps): ReactElem
     }
   };
 
-  const canRoad = moves.roadEdgeIds.length > 0;
-  const canShip = isSeafarers && moves.shipEdgeIds.length > 0;
+  const canAffordRoad = myResources ? hasResources(myResources, BUILD_COSTS.road) : false;
+  const canAffordShip = myResources ? hasResources(myResources, BUILD_COSTS.ship) : false;
+  const canAffordSettlement = myResources ? hasResources(myResources, BUILD_COSTS.settlement) : false;
+  const canAffordCity = myResources ? hasResources(myResources, BUILD_COSTS.city) : false;
+
+  const canRoad = canAffordRoad && moves.roadEdgeIds.length > 0;
+  const canShip = isSeafarers && canAffordShip && moves.shipEdgeIds.length > 0;
   const canMoveShip = isSeafarers && moves.movableShipEdgeIds.length > 0;
-  const canSettlement = moves.settlementVertexIds.length > 0;
-  const canCity = moves.cityVertexIds.length > 0;
+  const canSettlement = canAffordSettlement && moves.settlementVertexIds.length > 0;
+  const canCity = canAffordCity && moves.cityVertexIds.length > 0;
   const canBuyDev = moves.canBuyDevelopmentCard;
   const canTrade = moves.canCreateTradeOffer || moves.canMaritimeTrade;
   const canPlacePort =

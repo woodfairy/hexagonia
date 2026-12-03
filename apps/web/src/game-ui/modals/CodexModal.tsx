@@ -445,19 +445,19 @@ export function CodexModal({ onClose, initialScenarioId }: CodexModalProps): JSX
                   </div>
                   <div className="hex-keybind-row">
                     <span className="hex-keycap">3</span>
-                    <span>{formatKeyBindingAction(t("codex.keyBindings.settlement"))}</span>
+                    <span>{t("actions.moveShip")}</span>
                   </div>
                   <div className="hex-keybind-row">
                     <span className="hex-keycap">4</span>
-                    <span>{formatKeyBindingAction(t("codex.keyBindings.city"))}</span>
+                    <span>{formatKeyBindingAction(t("codex.keyBindings.settlement"))}</span>
                   </div>
                   <div className="hex-keybind-row">
                     <span className="hex-keycap">5</span>
-                    <span>{t("actions.buyDevCard")}</span>
+                    <span>{formatKeyBindingAction(t("codex.keyBindings.city"))}</span>
                   </div>
                   <div className="hex-keybind-row">
                     <span className="hex-keycap">6</span>
-                    <span>{t("actions.moveShip")}</span>
+                    <span>{t("actions.buyDevCard")}</span>
                   </div>
                   <div className="hex-keybind-row">
                     <span className="hex-keycap">T</span>
@@ -473,7 +473,7 @@ export function CodexModal({ onClose, initialScenarioId }: CodexModalProps): JSX
                   </div>
                   <div className="hex-keybind-row">
                     <span className="hex-keycap">C</span>
-                    <span>{t("hud.cameraReset")}</span>
+                    <span>{t("hud.cameraPreset")}</span>
                   </div>
                   <div className="hex-keybind-row">
                     <span className="hex-keycap">Esc</span>

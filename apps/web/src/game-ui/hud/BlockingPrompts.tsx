@@ -1,8 +1,10 @@
 import { useEffect, useState, type ReactElement } from "react";
 import {
+  BUILD_COSTS,
   PIRATE_FRAME_TILE_ID,
   RESOURCES,
   createEmptyResourceMap,
+  hasResources,
   totalResources,
   type MatchSnapshot,
   type PirateStealType,
@@ -64,15 +66,37 @@ export function BlockingPrompts({ snapshot }: BlockingPromptsProps): ReactElemen
     setGoldSelection([]);
   }, [moves.goldResourceChoiceCount, moves.goldResourceChoiceSource, snapshot.version]);
 
-  // Local state for 7-Discard picker
+  // Local state for 7-Discard picker (do not reset on snapshot.version while other players discard)
   const [discardMap, setDiscardMap] = useState<ResourceMap>(() => createEmptyResourceMap());
   useEffect(() => {
     setDiscardMap(createEmptyResourceMap());
-  }, [moves.pendingDiscardCount, snapshot.version]);
+  }, [snapshot.matchId, moves.pendingDiscardCount]);
 
   // Local state for Steal victim / pirate booty picker
   const [selectedVictimId, setSelectedVictimId] = useState<string | null>(null);
   const [selectedStealType, setSelectedStealType] = useState<PirateStealType>("resource");
+
+  const getAllowedPirateStealTypes = (victimId: string | null): PirateStealType[] => {
+    if (!victimId) {
+      return [];
+    }
+    const target = playerById.get(victimId);
+    if (!target) {
+      return [];
+    }
+    const types: PirateStealType[] = [];
+    if (target.resourceCount > 0) {
+      types.push("resource");
+    }
+    if (
+      snapshot.gameConfig.scenarioId === "seafarers.cloth_for_catan" &&
+      (target.clothCount ?? 0) > 0
+    ) {
+      types.push("cloth");
+    }
+    return types;
+  };
+
   useEffect(() => {
     if (!hud.stealPrompt) {
       setSelectedVictimId(null);
@@ -81,21 +105,24 @@ export function BlockingPrompts({ snapshot }: BlockingPromptsProps): ReactElemen
     }
     const firstTargetId = hud.stealPrompt.targetPlayerIds[0] ?? null;
     setSelectedVictimId(firstTargetId);
-    const availableTypes = hud.stealPrompt.pirateStealTypes;
-    let initialType: PirateStealType = availableTypes?.[0] ?? "resource";
-    if (hud.stealPrompt.occupant === "pirate" && firstTargetId && availableTypes && availableTypes.length > 1) {
+    if (hud.stealPrompt.occupant === "pirate" && firstTargetId) {
       const target = matchStore
         .getState()
         .snapshot?.players.find((p) => p.id === firstTargetId);
+      const isClothScenario =
+        matchStore.getState().snapshot?.gameConfig.scenarioId === "seafarers.cloth_for_catan";
       if (target) {
-        if (initialType === "resource" && target.resourceCount <= 0 && (target.clothCount ?? 0) > 0) {
-          initialType = "cloth";
-        } else if (initialType === "cloth" && (target.clothCount ?? 0) <= 0 && target.resourceCount > 0) {
-          initialType = "resource";
+        if (target.resourceCount > 0) {
+          setSelectedStealType("resource");
+        } else if (isClothScenario && (target.clothCount ?? 0) > 0) {
+          setSelectedStealType("cloth");
+        } else {
+          setSelectedStealType("resource");
         }
+        return;
       }
     }
-    setSelectedStealType(initialType);
+    setSelectedStealType(hud.stealPrompt.pirateStealTypes?.[0] ?? "resource");
   }, [hud.stealPrompt]);
 
   // Local state for Year of Plenty & Monopoly
@@ -253,16 +280,20 @@ export function BlockingPrompts({ snapshot }: BlockingPromptsProps): ReactElemen
   // ---------------------------------------------------------------------------
   // 6 & 7. ROAD BUILDING & FORGOTTEN TRIBE BANNERS
   // ---------------------------------------------------------------------------
+  const isMyRoadBuilding =
+    snapshot.currentPlayerId === snapshot.you &&
+    snapshot.pendingDevelopmentEffect?.type === "road_building";
+
   const showRoadBuildingBanner =
     !showGoldModal &&
     !showDiscardModal &&
     !showRobberMoveBanner &&
     !hasOthersDiscarding &&
-    snapshot.pendingDevelopmentEffect?.type === "road_building";
+    isMyRoadBuilding;
 
   const canFinishRoadBuilding =
-    snapshot.pendingDevelopmentEffect?.type === "road_building" &&
-    (snapshot.pendingDevelopmentEffect.remainingRoads === 1 ||
+    isMyRoadBuilding &&
+    (snapshot.pendingDevelopmentEffect?.remainingRoads === 1 ||
       (moves.freeRoadEdgeIds.length === 0 && moves.freeRouteOptions.length === 0));
 
   const showHarborTokenBanner =
@@ -801,86 +832,88 @@ export function BlockingPrompts({ snapshot }: BlockingPromptsProps): ReactElemen
                 })}
               </div>
 
-              {stealPrompt.occupant === "pirate" &&
-              stealPrompt.pirateStealTypes &&
-              stealPrompt.pirateStealTypes.length > 1 ? (
-                <div>
-                  <div className="hex-section-label">{t("prompts.pirate.chooseStealType")}</div>
-                  <div className="hex-toggle-group">
-                    {stealPrompt.pirateStealTypes.map((stealType) => {
-                      const target = selectedVictimId ? playerById.get(selectedVictimId) : null;
-                      const unavailable =
-                        target !== null &&
-                        target !== undefined &&
-                        ((stealType === "cloth" && (target.clothCount ?? 0) <= 0) ||
-                          (stealType === "resource" && target.resourceCount <= 0));
-                      return (
-                        <button
-                          key={stealType}
-                          type="button"
-                          className={`hex-toggle-pill${selectedStealType === stealType ? " is-active" : ""}`}
-                          disabled={unavailable}
-                          onClick={() => {
-                            playSfx("ui_click");
-                            setSelectedStealType(stealType);
-                          }}
-                        >
-                          {stealType === "cloth"
-                            ? t("prompts.pirate.stealCloth")
-                            : t("prompts.pirate.stealResource")}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              ) : null}
+              {(() => {
+                const derivedTypes =
+                  stealPrompt.occupant === "pirate"
+                    ? getAllowedPirateStealTypes(selectedVictimId)
+                    : [];
+                const effectiveStealType: PirateStealType | undefined =
+                  derivedTypes.length === 0
+                    ? undefined
+                    : derivedTypes.includes(selectedStealType)
+                      ? selectedStealType
+                      : derivedTypes[0];
 
-              <div className="hex-sheet-footer">
-                <button
-                  type="button"
-                  className="hex-btn-parchment"
-                  style={{ padding: "8px 13px", borderRadius: "var(--radius-sm)", fontSize: 12 }}
-                  onClick={() => {
-                    playSfx("ui_click");
-                    hudStore.setState({ stealPrompt: null });
-                  }}
-                >
-                  {t("common.cancel")}
-                </button>
-                <button
-                  type="button"
-                  className="hex-btn-brass"
-                  style={{ padding: "9px 18px", borderRadius: "var(--radius-sm)", fontSize: 13 }}
-                  disabled={!selectedVictimId || isBusy}
-                  onClick={() => {
-                    if (!selectedVictimId) {
-                      return;
-                    }
-                    playSfx("robber_move");
-                    if (stealPrompt.occupant === "pirate") {
-                      const stealTypeOption =
-                        stealPrompt.pirateStealTypes && stealPrompt.pirateStealTypes.length > 0
-                          ? selectedStealType
-                          : undefined;
-                      dispatchMatchAction({
-                        type: "move_pirate",
-                        tileId: stealPrompt.tileId,
-                        targetPlayerId: selectedVictimId,
-                        ...(stealTypeOption ? { stealType: stealTypeOption } : {})
-                      });
-                    } else {
-                      dispatchMatchAction({
-                        type: "move_robber",
-                        tileId: stealPrompt.tileId,
-                        targetPlayerId: selectedVictimId
-                      });
-                    }
-                    clearTransientSelection();
-                  }}
-                >
-                  {t("prompts.steal.confirm")}
-                </button>
-              </div>
+                return (
+                  <>
+                    {stealPrompt.occupant === "pirate" && derivedTypes.length > 1 ? (
+                      <div>
+                        <div className="hex-section-label">{t("prompts.pirate.chooseStealType")}</div>
+                        <div className="hex-toggle-group">
+                          {derivedTypes.map((stealType) => (
+                            <button
+                              key={stealType}
+                              type="button"
+                              className={`hex-toggle-pill${effectiveStealType === stealType ? " is-active" : ""}`}
+                              onClick={() => {
+                                playSfx("ui_click");
+                                setSelectedStealType(stealType);
+                              }}
+                            >
+                              {stealType === "cloth"
+                                ? t("prompts.pirate.stealCloth")
+                                : t("prompts.pirate.stealResource")}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
+
+                    <div className="hex-sheet-footer">
+                      <button
+                        type="button"
+                        className="hex-btn-parchment"
+                        style={{ padding: "8px 13px", borderRadius: "var(--radius-sm)", fontSize: 12 }}
+                        onClick={() => {
+                          playSfx("ui_click");
+                          hudStore.setState({ stealPrompt: null });
+                        }}
+                      >
+                        {t("common.cancel")}
+                      </button>
+                      <button
+                        type="button"
+                        className="hex-btn-brass"
+                        style={{ padding: "9px 18px", borderRadius: "var(--radius-sm)", fontSize: 13 }}
+                        disabled={!selectedVictimId || isBusy}
+                        onClick={() => {
+                          if (!selectedVictimId) {
+                            return;
+                          }
+                          playSfx("robber_move");
+                          if (stealPrompt.occupant === "pirate") {
+                            dispatchMatchAction({
+                              type: "move_pirate",
+                              tileId: stealPrompt.tileId,
+                              targetPlayerId: selectedVictimId,
+                              ...(effectiveStealType ? { stealType: effectiveStealType } : {})
+                            });
+                          } else {
+                            dispatchMatchAction({
+                              type: "move_robber",
+                              tileId: stealPrompt.tileId,
+                              targetPlayerId: selectedVictimId
+                            });
+                          }
+                          clearTransientSelection();
+                        }}
+                      >
+                        {t("prompts.steal.confirm")}
+                      </button>
+                    </div>
+                  </>
+                );
+              })()}
             </div>
           </div>
         </div>
@@ -989,7 +1022,10 @@ export function BlockingPrompts({ snapshot }: BlockingPromptsProps): ReactElemen
             <button
               type="button"
               className="hex-coastal-choice-btn hex-btn-brass"
-              disabled={isBusy}
+              disabled={
+                isBusy ||
+                (coastalPrompt.mode === "build" && !hasResources(myResources, BUILD_COSTS.road))
+              }
               onClick={() => handleCoastalChoice("road")}
             >
               <RoadIcon size={20} />
@@ -998,7 +1034,10 @@ export function BlockingPrompts({ snapshot }: BlockingPromptsProps): ReactElemen
             <button
               type="button"
               className="hex-coastal-choice-btn hex-btn-brass"
-              disabled={isBusy}
+              disabled={
+                isBusy ||
+                (coastalPrompt.mode === "build" && !hasResources(myResources, BUILD_COSTS.ship))
+              }
               onClick={() => handleCoastalChoice("ship")}
             >
               <ShipIcon size={20} />

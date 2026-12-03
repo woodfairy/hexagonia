@@ -54,6 +54,7 @@ export class CameraRig {
   private currentPreset: CameraPreset = "isometric";
   private autoOrbitEnabled = false;
   private autoOrbitSpeed = 0.42;
+  private reducedMotion = false;
   private userDragging = false;
   private idleResumeTimer = 0;
 
@@ -121,11 +122,27 @@ export class CameraRig {
     return this.userDragging;
   }
 
+  public setReducedMotion(enabled: boolean): void {
+    this.reducedMotion = enabled;
+    if (enabled) {
+      this.controls.autoRotate = false;
+      this.controls.enableDamping = false;
+      if (this.transitionActive) {
+        this.transitionActive = false;
+        this.controls.target.copy(this.goalTarget);
+        this.camera.position.copy(this.goalPosition);
+        this.controls.update();
+      }
+    } else {
+      this.controls.enableDamping = true;
+    }
+  }
+
   public setAutoOrbit(enabled: boolean, speed = 0.42): void {
     this.autoOrbitEnabled = enabled;
     this.autoOrbitSpeed = speed;
     this.controls.autoRotateSpeed = speed;
-    if (!enabled) {
+    if (!enabled || this.reducedMotion) {
       this.controls.autoRotate = false;
     } else if (!this.userDragging && this.idleResumeTimer <= 0 && !this.transitionActive) {
       this.controls.autoRotate = true;
@@ -167,7 +184,7 @@ export class CameraRig {
       this.goalTarget.z + clampedDistance * sinPhi * cosTheta
     );
 
-    if (instant) {
+    if (instant || this.reducedMotion) {
       this.transitionActive = false;
       this.controls.target.copy(this.goalTarget);
       this.camera.position.copy(this.goalPosition);
@@ -197,8 +214,15 @@ export class CameraRig {
 
     this.goalTarget.set(clampedX, TARGET_PLANE_Y, clampedZ);
     this.goalPosition.copy(this.goalTarget).add(this.tempOffset);
-    this.transitionActive = true;
     this.controls.autoRotate = false;
+    if (this.reducedMotion) {
+      this.transitionActive = false;
+      this.controls.target.copy(this.goalTarget);
+      this.camera.position.copy(this.goalPosition);
+      this.controls.update();
+    } else {
+      this.transitionActive = true;
+    }
   }
 
   public update(deltaSec: number): void {
@@ -219,7 +243,7 @@ export class CameraRig {
       }
     }
 
-    if (this.autoOrbitEnabled && !this.userDragging && !this.transitionActive) {
+    if (this.autoOrbitEnabled && !this.reducedMotion && !this.userDragging && !this.transitionActive) {
       if (this.idleResumeTimer > 0) {
         this.idleResumeTimer = Math.max(0, this.idleResumeTimer - dt);
         this.controls.autoRotate = false;

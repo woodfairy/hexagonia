@@ -169,9 +169,9 @@ function isLandTile(tile: TileView): boolean {
   return true;
 }
 
-function computeTileTerrainKey(tile: TileView): string {
+function computeTileTerrainKey(tile: TileView, isScenarioSetup: boolean): string {
   const terrainTag = tile.terrain === null ? "null" : (tile.terrain ?? tile.resource);
-  return `${tile.kind ?? "land"}|${terrainTag}|${tile.hidden ? 1 : 0}`;
+  return `${tile.kind ?? "land"}|${terrainTag}|${tile.hidden ? 1 : 0}|${isScenarioSetup ? 1 : 0}`;
 }
 
 function computeSiteKey(site: BoardSiteView): string {
@@ -332,11 +332,15 @@ export class SceneEngine {
   private ghostBatchMaterials: THREE.Material[] = [];
   private hoveredTarget: PickTargetData | null = null;
   private hoveredPickKey: string | null = null;
-  private pointerDownPos: { x: number; y: number } | null = null;
+  private readonly activePointers = new Map<number, { startX: number; startY: number }>();
+  private primaryPointerId: number | null = null;
+  private gestureDragged = false;
 
   // Mode, board, and quality state
   private currentMode: SceneModeConfig["mode"] = "landing";
   private currentPreviewKey = "";
+  private currentBoardIdentity = "";
+  private currentIsScenarioSetup = false;
   private currentQualityTier: QualityTier;
   private currentQualityProfile: QualityProfile;
   private currentCameraPreset: CameraPreset = "isometric";
@@ -358,12 +362,15 @@ export class SceneEngine {
   private isBoardHydrated = false;
   private currentMatchId: string | null = null;
 
-  // Animation loop
+  // Animation loop, reduced-motion & WebGL context lifecycle
   private rafId: number | null = null;
   private lastFrameMs = 0;
   private elapsedSec = 0;
   private cssWidth = 1;
   private cssHeight = 1;
+  private contextLost = false;
+  private reducedMotion = false;
+  private reducedMotionMql: MediaQueryList | null = null;
   private disposed = false;
 
   constructor(
@@ -464,6 +471,7 @@ export class SceneEngine {
     this.scene.add(this.boardRoot);
 
     this.bindPointerEvents();
+    this.bindLifecycleEvents();
     this.startLoop();
   }
 
@@ -480,10 +488,17 @@ export class SceneEngine {
   }
 
   private readonly onPointerDown = (ev: PointerEvent): void => {
-    if (ev.button !== 0) {
+    if (ev.pointerType === "mouse" && ev.button !== 0) {
       return;
     }
-    this.pointerDownPos = { x: ev.clientX, y: ev.clientY };
+    this.activePointers.set(ev.pointerId, { startX: ev.clientX, startY: ev.clientY });
+    if (this.activePointers.size === 1) {
+      this.primaryPointerId = ev.pointerId;
+      this.gestureDragged = false;
+    } else {
+      // Multi-touch pinch/pan: suppress click dispatch until all pointers lift
+      this.gestureDragged = true;
+    }
     this.renderer.domElement.style.cursor = "grabbing";
   };
 
@@ -491,7 +506,13 @@ export class SceneEngine {
     if (this.disposed) {
       return;
     }
-    if (this.cameraRig.isDragging()) {
+    const tracked = this.activePointers.get(ev.pointerId);
+    if (tracked && !this.gestureDragged) {
+      if (Math.hypot(ev.clientX - tracked.startX, ev.clientY - tracked.startY) >= 6) {
+        this.gestureDragged = true;
+      }
+    }
+    if (this.cameraRig.isDragging() || this.activePointers.size > 0) {
       this.clearHoverState();
       this.renderer.domElement.style.cursor = "grabbing";
       return;
@@ -511,20 +532,28 @@ export class SceneEngine {
   };
 
   private readonly onPointerUp = (ev: PointerEvent): void => {
-    if (ev.button !== 0) {
+    if (ev.pointerType === "mouse" && ev.button !== 0) {
       return;
     }
-    const down = this.pointerDownPos;
-    this.pointerDownPos = null;
+    const tracked = this.activePointers.get(ev.pointerId);
+    this.activePointers.delete(ev.pointerId);
+
+    const wasCleanPrimaryTap =
+      tracked !== undefined &&
+      this.primaryPointerId === ev.pointerId &&
+      !this.gestureDragged &&
+      this.activePointers.size === 0 &&
+      Math.hypot(ev.clientX - tracked.startX, ev.clientY - tracked.startY) < 6;
+
+    if (this.activePointers.size === 0) {
+      this.primaryPointerId = null;
+      this.gestureDragged = false;
+    }
 
     const hit = this.pickTargetAtClient(ev.clientX, ev.clientY);
     this.renderer.domElement.style.cursor = hit ? "pointer" : "grab";
 
-    if (!down) {
-      return;
-    }
-    const dist = Math.hypot(ev.clientX - down.x, ev.clientY - down.y);
-    if (dist >= 6 || !hit) {
+    if (!wasCleanPrimaryTap || !hit) {
       return;
     }
 
@@ -544,17 +573,71 @@ export class SceneEngine {
     }
   };
 
-  private readonly onPointerLeave = (): void => {
-    this.pointerDownPos = null;
+  private readonly onPointerCancel = (ev: PointerEvent): void => {
+    this.activePointers.delete(ev.pointerId);
+    if (this.activePointers.size === 0) {
+      this.primaryPointerId = null;
+      this.gestureDragged = false;
+    } else {
+      this.gestureDragged = true;
+    }
     this.clearHoverState();
     this.renderer.domElement.style.cursor = "grab";
   };
+
+  private readonly onPointerLeave = (): void => {
+    this.activePointers.clear();
+    this.primaryPointerId = null;
+    this.gestureDragged = false;
+    this.clearHoverState();
+    this.renderer.domElement.style.cursor = "grab";
+  };
+
+  private readonly onContextLost = (ev: Event): void => {
+    ev.preventDefault();
+    this.contextLost = true;
+    if (this.rafId !== null) {
+      window.cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+  };
+
+  private readonly onContextRestored = (): void => {
+    if (this.disposed) {
+      return;
+    }
+    this.contextLost = false;
+    this.oceanAndSky.rebuildEnvironment(this.renderer);
+    this.scene.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const mat of mats) {
+          if (mat && "map" in mat && mat.map instanceof THREE.Texture) {
+            mat.map.needsUpdate = true;
+          }
+        }
+      }
+    });
+    this.resize();
+    this.startLoop();
+  };
+
+  private readonly onReducedMotionChange = (ev: MediaQueryListEvent): void => {
+    this.applyReducedMotion(ev.matches);
+  };
+
+  private applyReducedMotion(enabled: boolean): void {
+    this.reducedMotion = enabled;
+    this.cameraRig.setReducedMotion(enabled);
+    this.diceTray.setReducedMotion(enabled);
+  }
 
   private bindPointerEvents(): void {
     const dom = this.renderer.domElement;
     dom.addEventListener("pointerdown", this.onPointerDown);
     dom.addEventListener("pointermove", this.onPointerMove);
     dom.addEventListener("pointerup", this.onPointerUp);
+    dom.addEventListener("pointercancel", this.onPointerCancel);
     dom.addEventListener("pointerleave", this.onPointerLeave);
   }
 
@@ -563,7 +646,32 @@ export class SceneEngine {
     dom.removeEventListener("pointerdown", this.onPointerDown);
     dom.removeEventListener("pointermove", this.onPointerMove);
     dom.removeEventListener("pointerup", this.onPointerUp);
+    dom.removeEventListener("pointercancel", this.onPointerCancel);
     dom.removeEventListener("pointerleave", this.onPointerLeave);
+  }
+
+  private bindLifecycleEvents(): void {
+    const dom = this.renderer.domElement;
+    dom.addEventListener("webglcontextlost", this.onContextLost);
+    dom.addEventListener("webglcontextrestored", this.onContextRestored);
+
+    if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+      this.reducedMotionMql = window.matchMedia("(prefers-reduced-motion: reduce)");
+      this.applyReducedMotion(this.reducedMotionMql.matches);
+      if (typeof this.reducedMotionMql.addEventListener === "function") {
+        this.reducedMotionMql.addEventListener("change", this.onReducedMotionChange);
+      }
+    }
+  }
+
+  private unbindLifecycleEvents(): void {
+    const dom = this.renderer.domElement;
+    dom.removeEventListener("webglcontextlost", this.onContextLost);
+    dom.removeEventListener("webglcontextrestored", this.onContextRestored);
+    if (this.reducedMotionMql && typeof this.reducedMotionMql.removeEventListener === "function") {
+      this.reducedMotionMql.removeEventListener("change", this.onReducedMotionChange);
+    }
+    this.reducedMotionMql = null;
   }
 
   private clearHoverState(): void {
@@ -623,7 +731,8 @@ export class SceneEngine {
     // Rebuild land tile foliage density cleanly when quality tier changes
     if (this.currentBoard) {
       this.clearTileLayer();
-      this.syncTiles(this.currentBoard, false);
+      this.syncTiles(this.currentBoard, false, this.currentIsScenarioSetup);
+      this.refreshTokenHighlights();
     }
   }
 
@@ -651,7 +760,7 @@ export class SceneEngine {
       if (modeChanged || !this.currentBoard) {
         this.currentPreviewKey = "landing";
         const data = createLandingArchipelagoBoard();
-        this.applyBoard(extractBoard(data), extractPirateOnFrame(data), null, true);
+        this.applyBoard(extractBoard(data), extractPirateOnFrame(data), null, true, "landing", false);
       }
       return;
     }
@@ -664,7 +773,7 @@ export class SceneEngine {
       if (modeChanged || !this.currentBoard) {
         this.currentPreviewKey = "showcase";
         const data = createShowcaseBoardData();
-        this.applyBoard(data.board, data.pirateOnFrame, null, true);
+        this.applyBoard(data.board, data.pirateOnFrame, null, true, "showcase", false);
       }
       return;
     }
@@ -680,7 +789,7 @@ export class SceneEngine {
       if (modeChanged || this.currentPreviewKey !== previewKey) {
         this.currentPreviewKey = previewKey;
         const data = createScenarioPreviewBoard(scenarioId, playerCount);
-        this.applyBoard(extractBoard(data), extractPirateOnFrame(data), null, false);
+        this.applyBoard(extractBoard(data), extractPirateOnFrame(data), null, false, previewKey, false);
       }
       return;
     }
@@ -709,11 +818,23 @@ export class SceneEngine {
       this.activeRollTotal = null;
     }
 
+    const isScenarioSetup = snapshot.phase === "scenario_setup";
     const hasPirateTile = snapshot.board.tiles.some((t) => t.occupant === "pirate");
-    const isSeafarers = snapshot.gameConfig.rulesFamily === "seafarers";
-    const pirateOnFrame = !hasPirateTile && isSeafarers;
+    const pirateSupported =
+      snapshot.gameConfig.rulesFamily === "seafarers" &&
+      snapshot.gameConfig.scenarioId !== "seafarers.wonders_of_catan" &&
+      snapshot.gameConfig.scenarioId !== "seafarers.pirate_islands" &&
+      !isScenarioSetup;
+    const pirateOnFrame = pirateSupported && !hasPirateTile;
 
-    this.applyBoard(snapshot.board, pirateOnFrame, highlights, modeChanged || matchSwitched);
+    this.applyBoard(
+      snapshot.board,
+      pirateOnFrame,
+      highlights,
+      modeChanged || matchSwitched,
+      `match:${snapshot.matchId}`,
+      isScenarioSetup
+    );
   }
 
   public setHighlights(highlights: BoardHighlights | null): void {
@@ -784,27 +905,32 @@ export class SceneEngine {
     board: BoardView,
     pirateOnFrame: boolean,
     highlights: BoardHighlights | null,
-    forceFrameInstant: boolean
+    forceFrameInstant: boolean,
+    boardIdentity: string,
+    isScenarioSetup: boolean
   ): void {
     const nextOrigin = computeBoardOrigin(board);
     const nextLayoutSig = this.computeLayoutSignature(board, nextOrigin);
-    const layoutChanged = nextLayoutSig !== this.currentLayoutSignature;
+    const identityChanged = boardIdentity !== this.currentBoardIdentity;
+    const layoutChanged = identityChanged || nextLayoutSig !== this.currentLayoutSignature;
 
     this.currentBoard = board;
     this.currentOrigin = nextOrigin;
     this.currentPirateOnFrame = pirateOnFrame;
     this.currentHighlights = highlights;
+    this.currentIsScenarioSetup = isScenarioSetup;
 
     if (layoutChanged) {
       this.clearAllBoardLayers();
       this.currentLayoutSignature = nextLayoutSig;
+      this.currentBoardIdentity = boardIdentity;
       this.isBoardHydrated = false;
       this.rebuildCompassRose(nextOrigin);
     }
 
     const animateDiff = this.isBoardHydrated && !layoutChanged;
 
-    this.syncTiles(board, animateDiff);
+    this.syncTiles(board, animateDiff, isScenarioSetup);
     this.syncPorts(board);
     this.syncRoutes(board, animateDiff);
     this.syncBuildings(board, animateDiff);
@@ -897,7 +1023,7 @@ export class SceneEngine {
     this.boardRoot.add(this.compassRoseGroup);
   }
 
-  private syncTiles(board: BoardView, animateDiff: boolean): void {
+  private syncTiles(board: BoardView, animateDiff: boolean, isScenarioSetup: boolean): void {
     const nextTileIds = new Set<string>();
     const landCenters: WorldPoint2D[] = [];
     const landSigParts: string[] = [];
@@ -911,8 +1037,8 @@ export class SceneEngine {
         landSigParts.push(tile.id);
       }
 
-      const nextTerrainKey = computeTileTerrainKey(tile);
-      const nextHidden = Boolean(tile.kind === "fog" && tile.hidden);
+      const nextTerrainKey = computeTileTerrainKey(tile, isScenarioSetup);
+      const nextHidden = !isScenarioSetup && Boolean(tile.kind === "fog" && tile.hidden);
       const nextToken = !nextHidden && tile.token !== null && tile.token > 0 ? tile.token : null;
       const existing = this.tileEntries.get(tile.id);
 
@@ -928,7 +1054,7 @@ export class SceneEngine {
             const handle = this.tokenAndFrame.createToken(nextToken);
             existing.group.add(handle.group);
             existing.tokenHandle = handle;
-            if (animateDiff) {
+            if (animateDiff && !this.reducedMotion) {
               this.effects.triggerDropIn(handle.group, 0.7, 0.3);
             }
           }
@@ -949,7 +1075,8 @@ export class SceneEngine {
         tile,
         board,
         this.currentOrigin,
-        this.currentQualityProfile
+        this.currentQualityProfile,
+        isScenarioSetup
       );
       built.group.position.set(pt.x, 0, pt.z);
 
@@ -973,8 +1100,8 @@ export class SceneEngine {
       };
       this.tileEntries.set(tile.id, entry);
 
-      // Fog reveal burst when an unexplored fog tile flips!
-      if (animateDiff && wasFogHidden && !nextHidden) {
+      // Fog reveal burst when an unexplored fog tile flips (never during New World setup)
+      if (animateDiff && !isScenarioSetup && !this.reducedMotion && wasFogHidden && !nextHidden) {
         const effTerrain = getEffectiveTerrain(tile);
         if (effTerrain) {
           this.effects.triggerFogReveal(new THREE.Vector3(pt.x, LAND_SURFACE_Y + 0.18, pt.z), effTerrain);
@@ -1060,14 +1187,19 @@ export class SceneEngine {
     const isNaval = routeType === "ship" || routeType === "warship";
     const y = isNaval ? SHIP_WATER_Y : ROAD_SURFACE_Y;
 
-    // On coastal edges, gently nudge ships toward adjacent sea water and roads onto dry land
+    // On coastal edges, gently nudge ships toward adjacent sea water (or outward on board perimeter) and roads onto dry land
     if (edge.routeZone === "coast") {
+      let nudged = false;
+      let fallbackLandTile: TileView | null = null;
       for (const tid of edge.tileIds) {
         const tile = tileById.get(tid);
         if (!tile) {
           continue;
         }
         const tileIsLand = isLandTile(tile);
+        if (tileIsLand && !fallbackLandTile) {
+          fallbackLandTile = tile;
+        }
         if ((isNaval && !tileIsLand) || (!isNaval && tileIsLand)) {
           const tPt = boardToWorld(tile.x, tile.y, this.currentOrigin);
           const toX = tPt.x - midX;
@@ -1077,8 +1209,19 @@ export class SceneEngine {
             const nudge = isNaval ? 0.22 : 0.11;
             midX += (toX / dist) * nudge;
             midZ += (toZ / dist) * nudge;
+            nudged = true;
           }
           break;
+        }
+      }
+      if (!nudged && isNaval && fallbackLandTile) {
+        const landPt = boardToWorld(fallbackLandTile.x, fallbackLandTile.y, this.currentOrigin);
+        const outX = midX - landPt.x;
+        const outZ = midZ - landPt.z;
+        const dist = Math.hypot(outX, outZ);
+        if (dist > 0.001) {
+          midX += (outX / dist) * 0.22;
+          midZ += (outZ / dist) * 0.22;
         }
       }
     }
@@ -1191,6 +1334,15 @@ export class SceneEngine {
       if (!building) {
         continue;
       }
+      // Captured pirate fortresses already render a player-colored garrison model on this vertex;
+      // suppress the overlapping base settlement until upgraded to a full city.
+      if (
+        building.type === "settlement" &&
+        vertex.site?.type === "fortress" &&
+        vertex.site.captured
+      ) {
+        continue;
+      }
       occupiedVertexIds.add(vertex.id);
 
       const key = `${building.ownerId}|${building.color}|${building.type}`;
@@ -1247,9 +1399,13 @@ export class SceneEngine {
       }
     }
 
+    const offBoardWonders: Array<Extract<BoardSiteView, { type: "wonder" }>> = [];
     for (const site of allSites.values()) {
-      const vertex = vertexById.get(site.vertexId);
+      const vertex = site.vertexId ? vertexById.get(site.vertexId) : undefined;
       if (!vertex) {
+        if (site.type === "wonder") {
+          offBoardWonders.push(site);
+        }
         continue;
       }
 
@@ -1305,7 +1461,7 @@ export class SceneEngine {
         group
       });
 
-      if (animateDiff && existing) {
+      if (animateDiff && existing && !this.reducedMotion) {
         if (site.type === "wonder" && progress > prevProgress) {
           this.effects.triggerWonderSparks(worldPos);
         } else if (
@@ -1315,6 +1471,41 @@ export class SceneEngine {
           this.effects.triggerCannonFlash(worldPos);
         }
       }
+    }
+
+    // Place off-board Wonders (e.g. Grand Monument, Grand Theater, Grand Castle, Great Library)
+    // on a dedicated maritime monument plinth row along the northern board edge so all progress is visible in 3D.
+    if (offBoardWonders.length > 0) {
+      const spacing = HEX_RADIUS * 1.45;
+      const rowSpan = (offBoardWonders.length - 1) * spacing;
+      const rowZ = this.currentOrigin.minZ - HEX_RADIUS * 1.55;
+      offBoardWonders.forEach((site, idx) => {
+        const x = -rowSpan * 0.5 + idx * spacing;
+        const key = `${computeSiteKey(site)}|offboard:${idx}:${offBoardWonders.length}`;
+        const existing = this.siteEntries.get(site.id);
+        if (existing && existing.key === key) {
+          return;
+        }
+        const prevProgress = existing?.progress ?? 0;
+        if (existing) {
+          this.sitesGroup.remove(existing.group);
+          this.siteEntries.delete(site.id);
+        }
+        const group = this.worldEntities.createWonder(site);
+        group.position.set(x, WATER_LEVEL_Y + 0.14, rowZ);
+        this.sitesGroup.add(group);
+        this.siteEntries.set(site.id, {
+          key,
+          type: "wonder",
+          progress: site.progress,
+          pirateLairCount: 0,
+          captured: false,
+          group
+        });
+        if (animateDiff && existing && !this.reducedMotion && site.progress > prevProgress) {
+          this.effects.triggerWonderSparks(new THREE.Vector3(x, WATER_LEVEL_Y + 0.48, rowZ));
+        }
+      });
     }
 
     for (const [id, entry] of this.siteEntries.entries()) {
@@ -1328,8 +1519,35 @@ export class SceneEngine {
   private syncMarkers(board: BoardView): void {
     const markers = board.scenarioMarkers ?? [];
     const nextIds = new Set<string>();
+    const occupiedBuildingVertices = new Set<string>();
+    for (const v of board.vertices) {
+      if (v.building) {
+        occupiedBuildingVertices.add(v.id);
+      }
+    }
+    const wonderSiteVertexIds = new Set<string>();
+    const claimedWonderIds = new Set<string>();
+    for (const site of board.sites ?? []) {
+      if (site.type === "wonder") {
+        if (site.vertexId) {
+          wonderSiteVertexIds.add(site.vertexId);
+        }
+        if (site.claimed) {
+          claimedWonderIds.add(site.wonderId);
+        }
+      }
+    }
 
     for (const marker of markers) {
+      // Avoid clipping wonder '!' pillars against an already rendered wonder plinth, claimed wonder, or settlement/city
+      if (
+        marker.type === "wonder_block" &&
+        (occupiedBuildingVertices.has(marker.vertexId) ||
+          wonderSiteVertexIds.has(marker.vertexId) ||
+          (marker.wonderId !== undefined && claimedWonderIds.has(marker.wonderId)))
+      ) {
+        continue;
+      }
       nextIds.add(marker.id);
       const key = computeMarkerKey(marker);
       const existing = this.markerEntries.get(marker.id);
@@ -1619,44 +1837,62 @@ export class SceneEngine {
     }
 
     // 2. Highlighted Edges (road, ship, move_ship_source, move_ship_target, port, coastal_choice)
+    const moveSourceHaloMat = new THREE.MeshStandardMaterial({
+      color: WADA.calamineBlue.num,
+      emissive: WADA.antwarpBlue.num,
+      emissiveIntensity: 0.78,
+      roughness: 0.28,
+      metalness: 0.45,
+      transparent: true,
+      opacity: 0.88
+    });
+    const coastalHaloMat = new THREE.MeshStandardMaterial({
+      color: WADA.yellowOcher.num,
+      emissive: WADA.rawSienna.num,
+      emissiveIntensity: 0.78,
+      roughness: 0.28,
+      metalness: 0.45,
+      transparent: true,
+      opacity: 0.88
+    });
+    this.ghostBatchMaterials.push(moveSourceHaloMat, coastalHaloMat);
+
+    const addEdgeCollider = (
+      edgeId: string,
+      placement: { x: number; y: number; z: number; dx: number; dz: number; length: number }
+    ): void => {
+      const colHolder = new THREE.Group();
+      colHolder.userData.engineOwned = true;
+      const colMesh = new THREE.Mesh(this.edgeColliderGeo, this.invisibleMat);
+      colMesh.scale.set(Math.max(0.95, placement.length * 0.85), 1, 1);
+      colMesh.position.set(placement.x, placement.y + 0.22, placement.z);
+      colMesh.rotation.y = Math.atan2(-placement.dz, placement.dx);
+      const pickData: PickTargetData = { kind: "edge", id: edgeId };
+      colMesh.userData.pickTarget = pickData;
+      colHolder.add(colMesh);
+      this.ghostsGroup.add(colHolder);
+      colliders.push(colMesh);
+    };
+
     if (highlights.edgeKind !== "none" && highlights.edgeIds.size > 0) {
-      const edgeKind = highlights.edgeKind;
-      const isMoveSource = edgeKind === "move_ship_source";
-      const isCoastal = edgeKind === "coastal_choice";
-      const ghostKind: "road" | "ship" | "port" =
-        edgeKind === "road"
-          ? "road"
-          : edgeKind === "port"
-            ? "port"
-            : "ship";
-
-      const haloMat = new THREE.MeshStandardMaterial({
-        color: isMoveSource
-          ? WADA.calamineBlue.num
-          : isCoastal
-            ? WADA.yellowOcher.num
-            : playerPalette.primary,
-        emissive: isMoveSource
-          ? WADA.antwarpBlue.num
-          : isCoastal
-            ? WADA.rawSienna.num
-            : playerPalette.primary,
-        emissiveIntensity: 0.78,
-        roughness: 0.28,
-        metalness: 0.45,
-        transparent: true,
-        opacity: 0.88
-      });
-      this.ghostBatchMaterials.push(haloMat);
-
       let idx = 0;
       for (const edgeId of highlights.edgeIds) {
         const edge = edgeById.get(edgeId);
         if (!edge) {
           continue;
         }
+        const perEdgeKind = highlights.edgeKindById?.get(edgeId) ?? highlights.edgeKind;
+        const isMoveSource = perEdgeKind === "move_ship_source";
+        const isCoastal = perEdgeKind === "coastal_choice";
+        const ghostKind: "road" | "ship" | "port" =
+          perEdgeKind === "road"
+            ? "road"
+            : perEdgeKind === "port"
+              ? "port"
+              : "ship";
+
         const effectiveRouteType: RouteType =
-          edgeKind === "road" || edgeKind === "coastal_choice" ? "road" : "ship";
+          perEdgeKind === "road" || perEdgeKind === "coastal_choice" ? "road" : "ship";
         const placement = this.computeEdgePlacement(edge, vertexById, tileById, effectiveRouteType);
         if (!placement) {
           continue;
@@ -1666,7 +1902,10 @@ export class SceneEngine {
         if (isMoveSource || isCoastal) {
           const ringGroup = new THREE.Group();
           ringGroup.userData.engineOwned = true;
-          const halo = new THREE.Mesh(this.shipHaloGeo, haloMat);
+          const halo = new THREE.Mesh(
+            this.shipHaloGeo,
+            isMoveSource ? moveSourceHaloMat : coastalHaloMat
+          );
           ringGroup.add(halo);
           const baseY = isCoastal ? ROAD_SURFACE_Y + 0.06 : SHIP_WATER_Y + 0.09;
           ringGroup.position.set(placement.x, baseY, placement.z);
@@ -1699,23 +1938,12 @@ export class SceneEngine {
           });
         }
 
-        // Generous edge hit collider aligned along the edge
-        const colHolder = new THREE.Group();
-        colHolder.userData.engineOwned = true;
-        const colMesh = new THREE.Mesh(this.edgeColliderGeo, this.invisibleMat);
-        colMesh.scale.set(Math.max(0.95, placement.length * 0.85), 1, 1);
-        colMesh.position.set(placement.x, placement.y + 0.22, placement.z);
-        colMesh.rotation.y = Math.atan2(-placement.dz, placement.dx);
-        const pickData: PickTargetData = { kind: "edge", id: edgeId };
-        colMesh.userData.pickTarget = pickData;
-        colHolder.add(colMesh);
-        this.ghostsGroup.add(colHolder);
-        colliders.push(colMesh);
+        addEdgeCollider(edgeId, placement);
         idx += 1;
       }
     }
 
-    // Extra bright halo under currently selected ship source when picking move_ship_target
+    // Extra bright halo + click collider under currently selected ship source (allows click-to-deselect)
     if (highlights.selectedShipEdgeId) {
       const selectedEdge = edgeById.get(highlights.selectedShipEdgeId);
       if (selectedEdge) {
@@ -1738,7 +1966,41 @@ export class SceneEngine {
           selGroup.add(halo);
           selGroup.position.set(placement.x, SHIP_WATER_Y + 0.10, placement.z);
           this.ghostsGroup.add(selGroup);
+          addEdgeCollider(highlights.selectedShipEdgeId, placement);
         }
+      }
+    }
+
+    // Subtle source halos + click colliders on other movable ships so the player can switch source ship directly on the board
+    if (highlights.movableShipSourceIds && highlights.movableShipSourceIds.size > 0) {
+      let srcIdx = 0;
+      for (const sourceEdgeId of highlights.movableShipSourceIds) {
+        const sourceEdge = edgeById.get(sourceEdgeId);
+        if (!sourceEdge) {
+          continue;
+        }
+        const placement = this.computeEdgePlacement(sourceEdge, vertexById, tileById, "ship");
+        if (!placement) {
+          continue;
+        }
+        const ringGroup = new THREE.Group();
+        ringGroup.userData.engineOwned = true;
+        const halo = new THREE.Mesh(this.shipHaloGeo, moveSourceHaloMat);
+        halo.scale.setScalar(0.92);
+        ringGroup.add(halo);
+        const baseY = SHIP_WATER_Y + 0.08;
+        ringGroup.position.set(placement.x, baseY, placement.z);
+        this.ghostsGroup.add(ringGroup);
+
+        this.ghostAnimEntries.push({
+          pickKey: `edge:${sourceEdgeId}`,
+          group: ringGroup,
+          baseY,
+          phase: srcIdx * 0.4,
+          isRingOnly: true
+        });
+        addEdgeCollider(sourceEdgeId, placement);
+        srcIdx += 1;
       }
     }
 
@@ -1849,16 +2111,22 @@ export class SceneEngine {
   }
 
   private startLoop(): void {
+    if (this.rafId !== null || this.disposed || this.contextLost) {
+      return;
+    }
     this.lastFrameMs = performance.now();
     const tick = (nowMs: number): void => {
-      if (this.disposed) {
+      if (this.disposed || this.contextLost) {
+        this.rafId = null;
         return;
       }
       this.rafId = window.requestAnimationFrame(tick);
 
       const deltaSec = Math.min(0.05, Math.max(0.0001, (nowMs - this.lastFrameMs) / 1000));
       this.lastFrameMs = nowMs;
-      this.elapsedSec += deltaSec;
+      if (!this.reducedMotion) {
+        this.elapsedSec += deltaSec;
+      }
 
       this.updateFrame(this.elapsedSec, deltaSec);
       this.renderFrame();
@@ -1867,60 +2135,71 @@ export class SceneEngine {
   }
 
   private updateFrame(elapsedSec: number, deltaSec: number): void {
-    this.oceanAndSky.update(elapsedSec);
+    const rm = this.reducedMotion;
+    this.oceanAndSky.update(rm ? 0 : elapsedSec);
     this.cameraRig.update(deltaSec);
     this.effects.update(elapsedSec, deltaSec);
     this.diceTray.update(deltaSec);
 
-    // Per-tile biome animations (windmills, swaying pines, grazing sheep, drifting fog, gold glints) & rolled token pulse
-    for (const entry of this.tileEntries.values()) {
-      entry.updater?.update(elapsedSec, deltaSec);
-      entry.tokenHandle?.update(elapsedSec);
+    // Per-tile biome animations (frozen under prefers-reduced-motion) & rolled token pulse
+    if (!rm) {
+      for (const entry of this.tileEntries.values()) {
+        entry.updater?.update(elapsedSec, deltaSec);
+        entry.tokenHandle?.update(elapsedSec);
+      }
     }
 
     // Gentle ocean wave bob on ships & warships
     for (const route of this.routeEntries.values()) {
       if (route.routeType === "ship" || route.routeType === "warship") {
-        route.group.position.y = route.baseY + Math.sin(elapsedSec * 2.1 + route.bobPhase) * 0.022;
-        route.group.rotation.z = Math.sin(elapsedSec * 1.65 + route.bobPhase) * 0.045;
+        if (rm) {
+          route.group.position.y = route.baseY;
+          route.group.rotation.z = 0;
+        } else {
+          route.group.position.y = route.baseY + Math.sin(elapsedSec * 2.1 + route.bobPhase) * 0.022;
+          route.group.rotation.z = Math.sin(elapsedSec * 1.65 + route.bobPhase) * 0.045;
+        }
       }
     }
 
-    // Smooth occupant glide (robber & pirate) + wave bob on pirate ship & compass rose
-    const glideAlpha = 1 - Math.exp(-8.5 * deltaSec);
+    // Smooth occupant glide (snaps instantly under prefers-reduced-motion)
+    const glideAlpha = rm ? 1 : 1 - Math.exp(-8.5 * deltaSec);
     if (this.robberMesh && this.robberMesh.visible) {
       this.robberMesh.position.lerp(this.robberTargetPos, glideAlpha);
     }
     if (this.pirateMesh && this.pirateMesh.visible) {
       this.pirateMesh.position.x = THREE.MathUtils.lerp(this.pirateMesh.position.x, this.pirateTargetPos.x, glideAlpha);
       this.pirateMesh.position.z = THREE.MathUtils.lerp(this.pirateMesh.position.z, this.pirateTargetPos.z, glideAlpha);
-      this.pirateMesh.position.y = this.pirateTargetPos.y + Math.sin(elapsedSec * 2.2) * 0.028;
-      this.pirateMesh.rotation.z = Math.sin(elapsedSec * 1.7) * 0.055;
+      this.pirateMesh.position.y = rm ? this.pirateTargetPos.y : this.pirateTargetPos.y + Math.sin(elapsedSec * 2.2) * 0.028;
+      this.pirateMesh.rotation.z = rm ? 0 : Math.sin(elapsedSec * 1.7) * 0.055;
     }
 
-    if (this.pirateBlockadeRing && this.pirateBlockadeRing.visible) {
+    if (this.pirateBlockadeRing && this.pirateBlockadeRing.visible && !rm) {
       this.pirateBlockadeRing.rotation.y = elapsedSec * 0.45;
     }
 
     if (this.pirateCoveHalo && this.pirateCoveHalo.visible) {
       const hoverBoost = this.hoveredPickKey === `pirate_frame:${PIRATE_FRAME_TILE_ID}` ? 1.12 : 1.0;
-      const pulse = (1.0 + Math.sin(elapsedSec * 4.2) * 0.07) * hoverBoost;
+      const pulse = (rm ? 1.0 : 1.0 + Math.sin(elapsedSec * 4.2) * 0.07) * hoverBoost;
       this.pirateCoveHalo.scale.set(pulse, 1, pulse);
     }
 
     if (this.compassRoseGroup) {
-      this.compassRoseGroup.position.y = this.compassBaseY + Math.sin(elapsedSec * 1.35) * 0.022;
+      this.compassRoseGroup.position.y = rm
+        ? this.compassBaseY
+        : this.compassBaseY + Math.sin(elapsedSec * 1.35) * 0.022;
     }
 
     // Placement ghost breathing pulse + crisp hover levitation
     for (const ghost of this.ghostAnimEntries) {
       const isHovered = this.hoveredPickKey === ghost.pickKey;
-      const pulse = Math.sin(elapsedSec * 3.6 + ghost.phase);
-      const lift = isHovered ? 0.14 : 0.03 + (pulse * 0.5 + 0.5) * 0.045;
+      const pulse = rm ? 0 : Math.sin(elapsedSec * 3.6 + ghost.phase);
+      const lift = isHovered ? 0.14 : rm ? 0.04 : 0.03 + (pulse * 0.5 + 0.5) * 0.045;
+      const lerpAlpha = rm ? 1 : 1 - Math.exp(-14 * deltaSec);
       ghost.group.position.y = THREE.MathUtils.lerp(
         ghost.group.position.y,
         ghost.baseY + lift,
-        1 - Math.exp(-14 * deltaSec)
+        lerpAlpha
       );
       const targetScale = isHovered
         ? ghost.isRingOnly
@@ -1930,13 +2209,16 @@ export class SceneEngine {
       const nextScale = THREE.MathUtils.lerp(
         ghost.group.scale.x,
         targetScale,
-        1 - Math.exp(-14 * deltaSec)
+        lerpAlpha
       );
       ghost.group.scale.set(nextScale, ghost.isRingOnly ? 1 : nextScale, nextScale);
     }
   }
 
   private renderFrame(): void {
+    if (this.contextLost) {
+      return;
+    }
     this.renderer.setScissorTest(false);
     this.renderer.setViewport(0, 0, this.cssWidth, this.cssHeight);
     this.renderer.render(this.scene, this.camera);
@@ -1957,6 +2239,7 @@ export class SceneEngine {
     }
 
     this.unbindPointerEvents();
+    this.unbindLifecycleEvents();
     this.clearAllBoardLayers();
 
     for (const geo of this.sharedGeos) {

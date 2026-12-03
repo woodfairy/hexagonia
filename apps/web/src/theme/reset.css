@@ -57,17 +57,17 @@ button:disabled {
 }
 
 ::-webkit-scrollbar-track {
-  background: rgba(15, 10, 6, 0.25);
+  background: rgba(var(--wada-indigo-rgb), 0.28);
   border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(217, 164, 65, 0.45);
+  background: rgba(var(--wada-ocher-rgb), 0.45);
   border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(242, 200, 107, 0.72);
+  background: rgba(var(--wada-naples-rgb), 0.72);
 }
 
 @media (prefers-reduced-motion: reduce) {

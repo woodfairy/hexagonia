@@ -320,6 +320,8 @@ export interface BoardHighlights {
   vertexKind: "settlement" | "city" | "fortress" | "wonder" | "port" | "none";
   edgeIds: ReadonlySet<string>;
   edgeKind: "road" | "ship" | "move_ship_source" | "move_ship_target" | "port" | "coastal_choice" | "none";
+  edgeKindById?: ReadonlyMap<string, "road" | "ship" | "move_ship_source" | "move_ship_target" | "port" | "coastal_choice">;
+  movableShipSourceIds?: ReadonlySet<string>;
   tileIds: ReadonlySet<string>;
   tileKind: "robber" | "pirate" | "scenario_setup" | "none";
   highlightPirateFrame: boolean;
@@ -349,7 +351,8 @@ export interface BiomeFactoryContract {
     tile: TileView,
     board: BoardView,
     origin: BoardOrigin,
-    quality: QualityProfile
+    quality: QualityProfile,
+    isScenarioSetup?: boolean
   ): BuiltTileResult;
   dispose(): void;
 }

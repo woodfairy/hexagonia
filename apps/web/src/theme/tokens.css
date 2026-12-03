@@ -59,6 +59,13 @@
   --ink-secondary: #4b3317;               /* Vandyke Brown (#86) — 9.89:1 on Sulpher Yellow */
   --ink-muted: #34454c;                   /* Slate Color (#157) — 6.84:1 on Ivory Buff */
 
+  /* Additional CI Surface & 3D Material Reference Tokens (synced with docs/color-ci.md) */
+  --ci-wood-umber: #71502f;               /* Pale Raw Umber (#82) */
+  --ci-baize-deep: #112f2c;               /* Deep Slate Green (#132) */
+  --ci-olive-deep: #253122;               /* Deep Slate Olive (#109) */
+  --ci-pure-white: #ffffff;               /* White (#153) */
+  --ci-gold-bright: #fcb315;              /* Orange Yellow (#60) */
+
   /* Burnished Antique Brass & Gold Leaf (Plates #126, #182, #325) */
   --brass-bright: #fbe6a0;                /* Naples Yellow (#40) */
   --brass-base: #e2b540;                  /* Yellow Ocher (#59) */

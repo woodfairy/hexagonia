@@ -135,7 +135,7 @@ function createDieFaceTexture(
       const py = ny * size;
 
       // Subtle carved recess highlight underneath pip
-      ctx.fillStyle = "rgba(255, 250, 240, 0.65)";
+      ctx.fillStyle = wadaRgba(WADA.sulpherYellow, 0.65);
       ctx.beginPath();
       ctx.arc(px + 2, py + 2.5, pipRadius + 1.5, 0, Math.PI * 2);
       ctx.fill();
@@ -219,9 +219,9 @@ function createContactShadowTexture(): THREE.CanvasTexture {
   const ctx = canvas.getContext("2d");
   if (ctx) {
     const grad = ctx.createRadialGradient(size * 0.5, size * 0.5, 6, size * 0.5, size * 0.5, size * 0.48);
-    grad.addColorStop(0, "rgba(6, 18, 14, 0.58)");
-    grad.addColorStop(0.58, "rgba(6, 18, 14, 0.28)");
-    grad.addColorStop(1, "rgba(6, 18, 14, 0.0)");
+    grad.addColorStop(0, wadaRgba(WADA.deepSlateGreen, 0.58));
+    grad.addColorStop(0.58, wadaRgba(WADA.deepSlateGreen, 0.28));
+    grad.addColorStop(1, wadaRgba(WADA.deepSlateGreen, 0.0));
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, size, size);
   }
@@ -288,6 +288,15 @@ export class DiceTray3D {
   private rolling = false;
   private rollElapsed = 0;
   private rollSeed = 17;
+  private reducedMotion = false;
+
+  public setReducedMotion(enabled: boolean): void {
+    this.reducedMotion = enabled;
+    if (enabled && this.rolling && this.currentDice) {
+      this.rolling = false;
+      this.snapToDice(this.currentDice);
+    }
+  }
 
   constructor() {
     this.trayCamera.position.set(0, 5.2, 4.1);
@@ -520,6 +529,11 @@ export class DiceTray3D {
   public triggerRoll(dice: [number, number]): void {
     this.currentDice = [dice[0], dice[1]];
     this.visible = true;
+    if (this.reducedMotion) {
+      this.rolling = false;
+      this.snapToDice(dice);
+      return;
+    }
     this.rolling = true;
     this.rollElapsed = 0;
 
