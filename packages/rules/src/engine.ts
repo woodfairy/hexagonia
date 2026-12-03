@@ -41,6 +41,8 @@ import {
   getScenarioVictoryPointsToWin,
   hasResources,
   isEmptyResourceMap,
+  isFriendlyRobberEnabled,
+  isValidResourceMap,
   subtractResources,
   totalResources
 } from "@hexagonia/shared";
@@ -88,6 +90,7 @@ interface InternalPlayer {
   cities: string[];
   playedKnightCount: number;
   hasPlayedDevelopmentCardThisTurn: boolean;
+  hasMovedShipThisTurn: boolean;
   hasLongestRoad: boolean;
   hasLargestArmy: boolean;
   specialVictoryPoints: number;
@@ -198,7 +201,7 @@ interface TurnContext {
 interface PendingGoldSelection {
   playerId: string;
   count: number;
-  source: "gold_tile" | "pirate_fleet_reward";
+  source: "gold_tile" | "pirate_fleet_reward" | "setup_gold" | "fog_gold";
 }
 
 interface BeginnerPlacement {
@@ -693,6 +696,7 @@ export function createMatchState(input: {
       cities: [],
       playedKnightCount: 0,
       hasPlayedDevelopmentCardThisTurn: false,
+      hasMovedShipThisTurn: false,
       hasLongestRoad: false,
       hasLargestArmy: false,
       specialVictoryPoints: 0,
@@ -1166,9 +1170,7 @@ function resolvePirateFleetAttack(
 
   const playerStrength = getPlayer(state, playerId).warships.length;
   if (playerStrength > pirateStrength) {
-    if (RESOURCES.some((resource) => state.bank[resource] > 0)) {
-      state.pendingGoldSelections.push({ playerId, count: 1, source: "pirate_fleet_reward" });
-    }
+    enqueueGoldSelection(state, { playerId, count: 1, source: "pirate_fleet_reward" });
     appendEvent(state, {
       type: "pirate_fleet_attacked",
       byPlayerId: playerId,
@@ -1292,6 +1294,7 @@ function getPirateIslandsSevenStealTargets(state: GameState, playerId: string): 
 }
 
 export function createSnapshot(state: GameState, viewerId: string): MatchSnapshot {
+  const routeLengthsCache = getOrCreateLongestTradeRouteCache(state);
   return {
     matchId: state.matchId,
     roomId: state.roomId,
@@ -1305,7 +1308,7 @@ export function createSnapshot(state: GameState, viewerId: string): MatchSnapsho
     currentPlayerId: getCurrentPlayer(state).id,
     turn: state.turn,
     board: cloneBoard(state.board),
-    players: state.players.map((player) => createPlayerView(state, player.id, viewerId)),
+    players: state.players.map((player) => createPlayerView(state, player.id, viewerId, routeLengthsCache)),
     bank: cloneResourceMap(state.bank),
     dice: state.dice,
     tradeOffers: state.tradeOffers.filter((trade) => canPlayerSeeTradeOffer(state, viewerId, trade)).map((trade) => toTradeView(trade)),
@@ -1838,13 +1841,11 @@ export function applyAction(state: GameState, playerId: string, action: ActionIn
 
   const next = cloneState(state);
   const pendingGoldSelection = next.pendingGoldSelections[0] ?? null;
-  if (
-    pendingGoldSelection &&
-    (action.type !== "choose_gold_resource" || pendingGoldSelection.playerId !== playerId)
-  ) {
-    throw new GameRuleError("game.gold_selection_pending");
-  }
-  if (next.pendingDevelopmentEffect && !isPendingDevelopmentAction(action)) {
+  if (pendingGoldSelection) {
+    if (action.type !== "choose_gold_resource" || pendingGoldSelection.playerId !== playerId) {
+      throw new GameRuleError("game.gold_selection_pending");
+    }
+  } else if (next.pendingDevelopmentEffect && !isPendingDevelopmentAction(action)) {
     throw new GameRuleError("game.pending_development_effect");
   }
 
@@ -2070,7 +2071,7 @@ function handleDiscardResources(state: GameState, playerId: string, resources: R
   }
 
   const player = getPlayer(state, playerId);
-  if (!hasResources(player.resources, resources) || totalResources(resources) !== required) {
+  if (!isValidResourceMap(resources) || !hasResources(player.resources, resources) || totalResources(resources) !== required) {
     throw new GameRuleError("game.discard_invalid");
   }
 
@@ -2203,17 +2204,29 @@ function handleMoveShip(
   fromEdgeId: string,
   toEdgeId: string
 ): void {
-  ensurePhase(isBuildActionPhase(state.phase));
+  ensurePhase(isShipMovePhase(state.phase));
   ensureCurrentPlayer(state, playerId);
-  if (!getMovableShipEdgeIds(state, playerId).includes(fromEdgeId)) {
-    throw new GameRuleError("game.ship_not_movable");
+
+  const player = getPlayer(state, playerId);
+  if (player.hasMovedShipThisTurn) {
+    throw new GameRuleError("game.ship_move_limit_reached");
+  }
+  if (fromEdgeId === toEdgeId) {
+    throw new GameRuleError("game.ship_move_invalid");
   }
 
-  const fromEdge = getEdge(state, fromEdgeId);
-  const routeType = fromEdge.routeType === "warship" ? "warship" : "ship";
+  const legalDestinations = getMovableShipTargets(state, playerId)[fromEdgeId];
+  if (!legalDestinations) {
+    throw new GameRuleError("game.ship_not_movable");
+  }
+  if (!legalDestinations.includes(toEdgeId)) {
+    throw new GameRuleError("game.ship_move_invalid");
+  }
+
   clearOwnedRoute(state, playerId, fromEdgeId);
   ensureShipPlacement(state, playerId, toEdgeId);
-  placeShip(state, playerId, toEdgeId, routeType);
+  placeShip(state, playerId, toEdgeId, "ship");
+  player.hasMovedShipThisTurn = true;
   resolveScenarioEdgeRewards(state, playerId, toEdgeId);
   appendEvent(state, {
     type: "ship_moved",
@@ -2475,21 +2488,34 @@ function handleMoveRobber(
   if (state.robberState.mode === "pirate_islands_seven") {
     throw new GameRuleError("game.action_phase_not_allowed");
   }
+  if (!isRobberEnabled(state)) {
+    throw new GameRuleError("game.robber_unavailable");
+  }
   if (hasPendingDiscard(state)) {
     throw new GameRuleError("game.robber_discard_first");
   }
 
+  const targetTile = getTile(state, tileId);
   const currentRobberTile = state.board.tiles.find((tile) => tile.robber) ?? null;
-  if (currentRobberTile?.id === tileId) {
+  if (currentRobberTile?.id === targetTile.id) {
+    throw new GameRuleError("game.robber_must_move");
+  }
+  if (
+    targetTile.terrain === "sea" ||
+    targetTile.hidden === true ||
+    !canRobberOccupyTile(state, targetTile.id) ||
+    !getRobberMoveOptions(state, playerId).some((option) => option.tileId === targetTile.id)
+  ) {
     throw new GameRuleError("game.robber_must_move");
   }
 
   if (currentRobberTile) {
     currentRobberTile.robber = false;
   }
-  getTile(state, tileId).robber = true;
+  targetTile.robber = true;
 
   const victims = getRobberStealTargets(state, playerId, tileId);
+  let resolvedVictimId: string | null = null;
   if (victims.length > 0) {
     if (victims.length > 1 && !targetPlayerId) {
       throw new GameRuleError("game.robber_target_required");
@@ -2500,12 +2526,15 @@ function handleMoveRobber(
       throw new GameRuleError("game.robber_target_invalid");
     }
     stealRandomResource(state, playerId, victimId);
+    resolvedVictimId = victimId;
+  } else if (targetPlayerId) {
+    throw new GameRuleError("game.robber_target_invalid");
   }
 
   appendEvent(state, {
     type: "robber_moved",
     byPlayerId: playerId,
-    payload: { tileId, targetPlayerId: targetPlayerId ?? null }
+    payload: { tileId, targetPlayerId: resolvedVictimId }
   });
 
   state.phase = state.robberState.resumePhase;
@@ -2551,6 +2580,7 @@ function handleMovePirate(
   updatePirateBlocks(state);
 
   const victims = state.pirateOnFrame ? [] : getPirateStealTargets(state, playerId, tileId);
+  let resolvedVictimId: string | null = null;
   let resolvedStealType: PirateStealType | undefined;
   if (victims.length > 0) {
     if (victims.length > 1 && !targetPlayerId) {
@@ -2575,6 +2605,9 @@ function handleMovePirate(
     } else {
       stealRandomResource(state, playerId, victimId);
     }
+    resolvedVictimId = victimId;
+  } else if (targetPlayerId || stealType) {
+    throw new GameRuleError("game.pirate_target_invalid");
   }
 
   appendEvent(state, {
@@ -2582,7 +2615,7 @@ function handleMovePirate(
     byPlayerId: playerId,
     payload: {
       tileId,
-      targetPlayerId: targetPlayerId ?? null,
+      targetPlayerId: resolvedVictimId,
       ...(resolvedStealType ? { stealType: resolvedStealType } : {})
     }
   });
@@ -2625,6 +2658,52 @@ function handleStealOnSeven(state: GameState, playerId: string, targetPlayerId: 
   state.robberState = null;
 }
 
+function enqueueGoldSelection(state: GameState, selection: PendingGoldSelection): void {
+  if (selection.count <= 0) {
+    return;
+  }
+
+  const last = state.pendingGoldSelections[state.pendingGoldSelections.length - 1];
+  if (last && last.playerId === selection.playerId && last.source === selection.source) {
+    last.count += selection.count;
+  } else {
+    state.pendingGoldSelections.push({ ...selection });
+  }
+  pruneImpossibleGoldSelections(state);
+}
+
+function pruneImpossibleGoldSelections(state: GameState): void {
+  while (state.pendingGoldSelections.length > 0) {
+    const current = state.pendingGoldSelections[0]!;
+    if (current.count <= 0) {
+      state.pendingGoldSelections.shift();
+      continue;
+    }
+
+    const bankTotal = totalResources(state.bank);
+    if (bankTotal <= 0) {
+      state.pendingGoldSelections = [];
+      break;
+    }
+
+    if (current.count > bankTotal) {
+      current.count = bankTotal;
+    }
+    break;
+  }
+
+  if (!state.pendingGoldSelections.length && state.pendingRollResolution) {
+    const pendingRollResolution = state.pendingRollResolution;
+    state.pendingRollResolution = null;
+    completePirateIslandsRollResolution(
+      state,
+      pendingRollResolution.playerId,
+      pendingRollResolution.total,
+      pendingRollResolution.dice
+    );
+  }
+}
+
 function handleChooseGoldResource(
   state: GameState,
   playerId: string,
@@ -2634,12 +2713,15 @@ function handleChooseGoldResource(
   if (!pendingSelection || pendingSelection.playerId !== playerId) {
     throw new GameRuleError("game.gold_selection_not_pending");
   }
-  if (resources.length !== pendingSelection.count) {
+  if (!Array.isArray(resources) || resources.length !== pendingSelection.count) {
     throw new GameRuleError("game.gold_selection_invalid");
   }
 
   const reward = createEmptyResourceMap();
   for (const resource of resources) {
+    if (!RESOURCES.includes(resource)) {
+      throw new GameRuleError("game.gold_selection_invalid");
+    }
     reward[resource] += 1;
   }
   if (!hasResources(state.bank, reward)) {
@@ -2656,16 +2738,7 @@ function handleChooseGoldResource(
     payload: { resources }
   });
 
-  if (!state.pendingGoldSelections.length && state.pendingRollResolution) {
-    const pendingRollResolution = state.pendingRollResolution;
-    state.pendingRollResolution = null;
-    completePirateIslandsRollResolution(
-      state,
-      pendingRollResolution.playerId,
-      pendingRollResolution.total,
-      pendingRollResolution.dice
-    );
-  }
+  pruneImpossibleGoldSelections(state);
 }
 
 function handlePlacePortToken(
@@ -2850,6 +2923,9 @@ function handleCreateTradeOffer(
   want: ResourceMap
 ): void {
   ensurePhase(state.phase === "turn_action");
+  if (!isValidResourceMap(give) || !isValidResourceMap(want)) {
+    throw new GameRuleError("trade.resources_unavailable");
+  }
   if (isEmptyResourceMap(give) && isEmptyResourceMap(want)) {
     throw new GameRuleError("trade.empty");
   }
@@ -2977,8 +3053,11 @@ function handleMaritimeTrade(
   ensureCurrentPlayer(state, playerId);
 
   const ratio = getMaritimeRate(state, playerId, give);
-  if (giveCount < ratio || giveCount % ratio !== 0) {
+  if (!Number.isInteger(giveCount) || giveCount < ratio || giveCount % ratio !== 0) {
     throw new GameRuleError("trade.harbor_rate_invalid");
+  }
+  if (!isValidResourceMap(receive)) {
+    throw new GameRuleError("trade.harbor_distribution_invalid");
   }
 
   const payment = createEmptyResourceMap();
@@ -3058,6 +3137,7 @@ function startPairedPlayerAction(state: GameState): void {
     return;
   }
 
+  resetTurnFlags(state);
   state.turnContext.primaryPlayerIndex = state.currentPlayerIndex;
   const primaryPlayerId = state.players[state.turnContext.primaryPlayerIndex]!.id;
   const secondaryPlayerId = state.players[secondaryPlayerIndex]!.id;
@@ -3149,6 +3229,7 @@ function beginRegularTurn(state: GameState, nextPlayerIndex: number): void {
 function resetTurnFlags(state: GameState): void {
   for (const player of state.players) {
     player.hasPlayedDevelopmentCardThisTurn = false;
+    player.hasMovedShipThisTurn = false;
   }
 }
 
@@ -3237,9 +3318,17 @@ function placeBuilding(
 function grantInitialResources(state: GameState, playerId: string, vertexId: string): void {
   const vertex = getVertex(state, vertexId);
   const resources = createEmptyResourceMap();
+  let goldCount = 0;
 
   for (const tileId of vertex.tileIds) {
     const tile = getTile(state, tileId);
+    if (tile.hidden || tile.terrain === "sea" || tile.kind === "sea") {
+      continue;
+    }
+    if (tile.terrain === "gold") {
+      goldCount += 1;
+      continue;
+    }
     if (tile.resource !== "desert") {
       resources[tile.resource] += 1;
     }
@@ -3257,6 +3346,14 @@ function grantInitialResources(state: GameState, playerId: string, vertexId: str
     byPlayerId: playerId,
     payload: { resources }
   });
+
+  if (goldCount > 0) {
+    enqueueGoldSelection(state, {
+      playerId,
+      count: goldCount,
+      source: "setup_gold"
+    });
+  }
 }
 
 function distributeResourcesForRoll(
@@ -3350,7 +3447,8 @@ function distributeResourcesForRoll(
 
   awardVillageClothForRoll(state, roll);
 
-  state.pendingGoldSelections = [...goldChoicesByPlayerId.entries()]
+  const playerCount = Math.max(1, state.players.length);
+  const orderedGoldSelections: PendingGoldSelection[] = [...goldChoicesByPlayerId.entries()]
     .map(([targetPlayerId, count]) => ({
       playerId: targetPlayerId,
       count,
@@ -3359,8 +3457,14 @@ function distributeResourcesForRoll(
     .sort((left, right) => {
       const leftIndex = state.players.findIndex((player) => player.id === left.playerId);
       const rightIndex = state.players.findIndex((player) => player.id === right.playerId);
-      return leftIndex - rightIndex;
+      const leftOffset = (leftIndex - state.currentPlayerIndex + playerCount) % playerCount;
+      const rightOffset = (rightIndex - state.currentPlayerIndex + playerCount) % playerCount;
+      return leftOffset - rightOffset;
     });
+  for (const selection of orderedGoldSelections) {
+    state.pendingGoldSelections.push(selection);
+  }
+  pruneImpossibleGoldSelections(state);
 }
 
 function updateAwards(state: GameState): void {
@@ -3448,6 +3552,7 @@ function updateLargestArmy(state: GameState): AwardUpdateResult {
 }
 
 function updateLongestRoad(state: GameState): AwardUpdateResult {
+  const routeLengthsCache = getOrCreateLongestTradeRouteCache(state);
   if (!isLongestRoadEnabled(state)) {
     const currentHolder = state.players.find((player) => player.hasLongestRoad) ?? null;
     state.players.forEach((player) => {
@@ -3457,14 +3562,14 @@ function updateLongestRoad(state: GameState): AwardUpdateResult {
       previousHolderId: currentHolder?.id ?? null,
       nextHolderId: null,
       valuesByPlayerId: Object.fromEntries(
-        state.players.map((player) => [player.id, calculateLongestTradeRoute(state, player.id)])
+        state.players.map((player) => [player.id, calculateLongestTradeRoute(state, player.id, routeLengthsCache)])
       )
     };
   }
 
   const lengths = state.players.map((player) => ({
     playerId: player.id,
-    length: calculateLongestTradeRoute(state, player.id)
+    length: calculateLongestTradeRoute(state, player.id, routeLengthsCache)
   }));
   const valuesByPlayerId = Object.fromEntries(lengths.map((entry) => [entry.playerId, entry.length]));
   lengths.sort((left, right) => right.length - left.length);
@@ -3647,7 +3752,12 @@ function maybeDeclareWinner(state: GameState): void {
   declareWinner(state, currentPlayer.id);
 }
 
-function createPlayerView(state: GameState, playerId: string, viewerId: string): PlayerView {
+function createPlayerView(
+  state: GameState,
+  playerId: string,
+  viewerId: string,
+  routeLengthsCache?: Map<string, number>
+): PlayerView {
   const player = getPlayer(state, playerId);
   const isSelf = player.id === viewerId;
   const view: PlayerView = {
@@ -3672,7 +3782,8 @@ function createPlayerView(state: GameState, playerId: string, viewerId: string):
     clothCount: player.clothCount,
     harborTokenCount: player.harborTokens.length,
     wonderProgress: player.wonderProgress,
-    routeLength: calculateLongestTradeRoute(state, player.id)
+    routeLength: calculateLongestTradeRoute(state, player.id, routeLengthsCache),
+    hasMovedShipThisTurn: player.hasMovedShipThisTurn === true
   };
 
   if (isSelf) {
@@ -3783,8 +3894,13 @@ function getAllowedMoves(state: GameState, playerId: string): AllowedMoves {
   const activeGoldSelection = state.pendingGoldSelections[0] ?? null;
   const playerMayResolveGold = activeGoldSelection?.playerId === playerId;
   const goldLocksOtherActions = !!activeGoldSelection;
+  const movableShipTargets =
+    isCurrentPlayer && isShipMovePhase(state.phase) && !hasPendingDevelopmentEffect && !goldLocksOtherActions
+      ? getMovableShipTargets(state, playerId)
+      : {};
+  const movableShipEdgeIds = Object.keys(movableShipTargets);
   const freeRoadEdgeIds =
-    hasPendingDevelopmentEffect && state.pendingDevelopmentEffect?.type === "road_building"
+    hasPendingDevelopmentEffect && !goldLocksOtherActions && state.pendingDevelopmentEffect?.type === "road_building"
       ? getLegalFreeRouteEdges(state, playerId)
       : [];
 
@@ -3806,9 +3922,10 @@ function getAllowedMoves(state: GameState, playerId: string): AllowedMoves {
       state.phase === "turn_action" && !hasActivePendingDevelopmentEffect && !goldLocksOtherActions,
     canMaritimeTrade:
       isCurrentPlayer && !hasActivePendingDevelopmentEffect && !goldLocksOtherActions && canUseMaritimeTrade(state),
-    initialSettlementVertexIds: isCurrentPlayer ? publicInitialSettlementVertexIds : [],
+    initialSettlementVertexIds: isCurrentPlayer && !goldLocksOtherActions ? publicInitialSettlementVertexIds : [],
     initialRoadEdgeIds:
       isCurrentPlayer &&
+      !goldLocksOtherActions &&
       !!state.setupState &&
       state.setupState.stage === "road" &&
       !!state.setupState.pendingSettlementVertexId
@@ -3816,6 +3933,7 @@ function getAllowedMoves(state: GameState, playerId: string): AllowedMoves {
         : [],
     initialRouteOptions:
       isCurrentPlayer &&
+      !goldLocksOtherActions &&
       !!state.setupState &&
       state.setupState.stage === "road" &&
       !!state.setupState.pendingSettlementVertexId
@@ -3837,14 +3955,11 @@ function getAllowedMoves(state: GameState, playerId: string): AllowedMoves {
       isCurrentPlayer && isBuildPhase && !hasPendingDevelopmentEffect && !goldLocksOtherActions
         ? getLegalShipEdges(state, playerId)
         : [],
-    movableShipEdgeIds:
-      isCurrentPlayer && isBuildPhase && !hasPendingDevelopmentEffect && !goldLocksOtherActions
-        ? getMovableShipEdgeIds(state, playerId)
-        : [],
-    movableShipTargets: {},
+    movableShipEdgeIds,
+    movableShipTargets,
     freeRoadEdgeIds,
     freeRouteOptions:
-      hasPendingDevelopmentEffect && state.pendingDevelopmentEffect?.type === "road_building"
+      hasPendingDevelopmentEffect && !goldLocksOtherActions && state.pendingDevelopmentEffect?.type === "road_building"
         ? getLegalFreeRouteOptions(state, playerId)
         : [],
     robberMoveOptions:
@@ -3987,6 +4102,10 @@ function getInitialRouteOptions(state: GameState, settlementVertexId: string): R
 }
 
 function getLegalRoadEdges(state: GameState, playerId: string): string[] {
+  const player = getPlayer(state, playerId);
+  if (player.roads.length >= 15) {
+    return [];
+  }
   return state.board.edges
     .filter((edge) => {
       try {
@@ -3999,7 +4118,15 @@ function getLegalRoadEdges(state: GameState, playerId: string): string[] {
     .map((edge) => edge.id);
 }
 
-function getLegalShipEdges(state: GameState, playerId: string): string[] {
+function getLegalShipEdges(
+  state: GameState,
+  playerId: string,
+  options?: { ignoreSupplyLimit?: boolean }
+): string[] {
+  const player = getPlayer(state, playerId);
+  if (!options?.ignoreSupplyLimit && player.ships.length + player.warships.length >= 15) {
+    return [];
+  }
   return state.board.edges
     .filter((edge) => {
       try {
@@ -4030,6 +4157,10 @@ function getLegalFreeRouteOptions(state: GameState, playerId: string): RoutePlac
 }
 
 function getLegalSettlementVertices(state: GameState, playerId: string): string[] {
+  const player = getPlayer(state, playerId);
+  if (player.settlements.length >= 5) {
+    return [];
+  }
   return state.board.vertices
     .filter((vertex) => {
       try {
@@ -4043,9 +4174,41 @@ function getLegalSettlementVertices(state: GameState, playerId: string): string[
 }
 
 function getUpgradeableCityVertices(state: GameState, playerId: string): string[] {
-  return getPlayer(state, playerId).settlements.filter((vertexId) => {
+  const player = getPlayer(state, playerId);
+  if (player.cities.length >= 4) {
+    return [];
+  }
+  return player.settlements.filter((vertexId) => {
     const vertex = getVertex(state, vertexId);
     return vertex.building?.ownerId === playerId && vertex.building.type === "settlement";
+  });
+}
+
+function isProtectedByFriendlyRobber(state: GameState, playerId: string, thiefId?: string): boolean {
+  if (!isFriendlyRobberEnabled(state.gameConfig)) {
+    return false;
+  }
+  if (thiefId && playerId === thiefId) {
+    return false;
+  }
+  return getPublicVictoryPoints(state, playerId) <= 2;
+}
+
+function tileTouchesProtectedRobberPlayer(state: GameState, tile: TileView, thiefId: string): boolean {
+  return tile.vertexIds.some((vertexId) => {
+    const ownerId = getVertex(state, vertexId).building?.ownerId;
+    return !!ownerId && isProtectedByFriendlyRobber(state, ownerId, thiefId);
+  });
+}
+
+function tileTouchesProtectedPiratePlayer(state: GameState, tile: TileView, thiefId: string): boolean {
+  return tile.edgeIds.some((edgeId) => {
+    const edge = getEdge(state, edgeId);
+    return (
+      !!edge.ownerId &&
+      (edge.routeType === "ship" || edge.routeType === "warship") &&
+      isProtectedByFriendlyRobber(state, edge.ownerId, thiefId)
+    );
   });
 }
 
@@ -4055,17 +4218,22 @@ function getRobberMoveOptions(state: GameState, playerId: string) {
   }
 
   const currentRobberTileId = state.board.tiles.find((tile) => tile.robber)?.id ?? "";
-  return state.board.tiles
-    .filter(
-      (tile) =>
-        tile.id !== currentRobberTileId &&
-        tile.terrain !== "sea" &&
-        canRobberOccupyTile(state, tile.id)
-    )
-    .map((tile) => ({
-      tileId: tile.id,
-      targetPlayerIds: getRobberStealTargets(state, playerId, tile.id)
-    }));
+  const baseTiles = state.board.tiles.filter(
+    (tile) =>
+      tile.id !== currentRobberTileId &&
+      tile.terrain !== "sea" &&
+      !tile.hidden &&
+      canRobberOccupyTile(state, tile.id)
+  );
+  const friendlyTiles = isFriendlyRobberEnabled(state.gameConfig)
+    ? baseTiles.filter((tile) => !tileTouchesProtectedRobberPlayer(state, tile, playerId))
+    : baseTiles;
+  const legalTiles = friendlyTiles.length > 0 ? friendlyTiles : baseTiles;
+
+  return legalTiles.map((tile) => ({
+    tileId: tile.id,
+    targetPlayerIds: getRobberStealTargets(state, playerId, tile.id)
+  }));
 }
 
 function getPirateMoveOptions(state: GameState, playerId: string) {
@@ -4079,22 +4247,30 @@ function getPirateMoveOptions(state: GameState, playerId: string) {
 
   const currentPirateTileId =
     state.board.tiles.find((tile) => tile.occupant === "pirate")?.id ?? "";
-  const options = state.board.tiles
-    .filter((tile) => tile.id !== currentPirateTileId && tile.terrain === "sea")
-    .map((tile) => {
-      const targetPlayerIds = getPirateStealTargets(state, playerId, tile.id);
-      return {
-        tileId: tile.id,
-        targetPlayerIds,
-        moveType: "pirate" as const,
-        ...(targetPlayerIds.length === 1
-          ? {
-              pirateStealTypes: getPirateStealTypesForTarget(state, targetPlayerIds[0]!)
-            }
-          : {})
-      };
-    });
-  if (!state.pirateOnFrame) {
+  const baseSeaTiles = state.board.tiles.filter(
+    (tile) => tile.id !== currentPirateTileId && tile.terrain === "sea" && !tile.hidden
+  );
+  const hasFrameOption = !state.pirateOnFrame;
+  const friendlySeaTiles = isFriendlyRobberEnabled(state.gameConfig)
+    ? baseSeaTiles.filter((tile) => !tileTouchesProtectedPiratePlayer(state, tile, playerId))
+    : baseSeaTiles;
+  const legalSeaTiles =
+    friendlySeaTiles.length > 0 || hasFrameOption ? friendlySeaTiles : baseSeaTiles;
+
+  const options = legalSeaTiles.map((tile) => {
+    const targetPlayerIds = getPirateStealTargets(state, playerId, tile.id);
+    return {
+      tileId: tile.id,
+      targetPlayerIds,
+      moveType: "pirate" as const,
+      ...(targetPlayerIds.length === 1
+        ? {
+            pirateStealTypes: getPirateStealTypesForTarget(state, targetPlayerIds[0]!)
+          }
+        : {})
+    };
+  });
+  if (hasFrameOption) {
     options.push({
       tileId: PIRATE_FRAME_TILE_ID,
       targetPlayerIds: [],
@@ -4191,6 +4367,10 @@ function getMaritimeRate(state: GameState, playerId: string, resource: Resource)
 
 function isBuildActionPhase(phase: MatchPhase): phase is "turn_action" | "special_build" | "paired_player_action" {
   return phase === "turn_action" || phase === "special_build" || phase === "paired_player_action";
+}
+
+function isShipMovePhase(phase: MatchPhase): phase is "turn_action" | "paired_player_action" {
+  return phase === "turn_action" || phase === "paired_player_action";
 }
 
 function isDevelopmentCardPhase(phase: MatchPhase): phase is "turn_roll" | "turn_action" | "paired_player_action" {
@@ -4420,6 +4600,9 @@ function getRobberStealTargets(state: GameState, playerId: string, tileId: strin
   for (const vertexId of getTile(state, tileId).vertexIds) {
     const vertex = getVertex(state, vertexId);
     if (vertex.building && vertex.building.ownerId !== playerId) {
+      if (isProtectedByFriendlyRobber(state, vertex.building.ownerId, playerId)) {
+        continue;
+      }
       const player = getPlayer(state, vertex.building.ownerId);
       if (totalResources(player.resources) > 0) {
         targets.add(player.id);
@@ -4505,7 +4688,55 @@ function applyBeginnerSetup(state: GameState): void {
   });
 }
 
-function calculateLongestTradeRoute(state: GameState, playerId: string): number {
+interface LongestTradeRouteCacheEntry {
+  signature: string;
+  lengthsByPlayerId: Map<string, number>;
+}
+
+const longestTradeRouteCache = new WeakMap<GameState, LongestTradeRouteCacheEntry>();
+
+function computeRouteTopologySignature(state: GameState): string {
+  const ownedEdges: string[] = [];
+  for (const edge of state.board.edges) {
+    if (edge.ownerId) {
+      ownedEdges.push(`${edge.id}:${edge.ownerId}:${edge.routeType ?? "road"}`);
+    }
+  }
+  const buildings: string[] = [];
+  for (const vertex of state.board.vertices) {
+    if (vertex.building) {
+      buildings.push(`${vertex.id}:${vertex.building.ownerId}`);
+    }
+  }
+  const playerRouteCounts = state.players.map(
+    (player) => `${player.id}:${player.roads.length}:${player.ships.length}:${player.warships.length}`
+  );
+  return `${ownedEdges.join("|")}#${buildings.join("|")}#${playerRouteCounts.join(",")}`;
+}
+
+function getOrCreateLongestTradeRouteCache(state: GameState): Map<string, number> {
+  const signature = computeRouteTopologySignature(state);
+  const existing = longestTradeRouteCache.get(state);
+  if (existing && existing.signature === signature) {
+    return existing.lengthsByPlayerId;
+  }
+
+  const lengthsByPlayerId = new Map<string, number>();
+  longestTradeRouteCache.set(state, { signature, lengthsByPlayerId });
+  return lengthsByPlayerId;
+}
+
+function calculateLongestTradeRoute(
+  state: GameState,
+  playerId: string,
+  cache?: Map<string, number>
+): number {
+  const resolvedCache = cache ?? getOrCreateLongestTradeRouteCache(state);
+  const cached = resolvedCache.get(playerId);
+  if (cached !== undefined) {
+    return cached;
+  }
+
   const routeIds = getOwnedRouteIds(state, playerId);
   let longest = 0;
   for (const routeId of routeIds) {
@@ -4516,6 +4747,7 @@ function calculateLongestTradeRoute(state: GameState, playerId: string): number 
       dfsTradeRoute(state, playerId, edge, edge.vertexIds[1], new Set([edge.id]))
     );
   }
+  resolvedCache.set(playerId, longest);
   return longest;
 }
 
@@ -4591,7 +4823,16 @@ function getRouteFamily(edge: EdgeView): "road" | "ship" {
 }
 
 function getMovableShipEdgeIds(state: GameState, playerId: string): string[] {
-  const movableEdgeIds = new Set<string>();
+  return Object.keys(getMovableShipTargets(state, playerId));
+}
+
+function getMovableShipTargets(state: GameState, playerId: string): Record<string, string[]> {
+  const player = getPlayer(state, playerId);
+  if (player.hasMovedShipThisTurn) {
+    return {};
+  }
+
+  const candidateSourceEdgeIds = new Set<string>();
   const visitedEdgeIds = new Set<string>();
 
   for (const edgeId of getOwnedShipEdgeIds(state, playerId)) {
@@ -4606,21 +4847,54 @@ function getMovableShipEdgeIds(state: GameState, playerId: string): string[] {
 
     const lockedEdgeIds = getShipComponentLockedByVillageTradeEdgeIds(state, playerId, shipComponent);
     const topology = createShipComponentTopology(state, shipComponent);
-    for (const vertexId of getOpenShipRouteEndVertexIds(state, topology.vertexDegreeById)) {
+    for (const vertexId of getOpenShipRouteEndVertexIds(state, playerId, topology.vertexDegreeById)) {
       const endpointEdgeId = topology.edgeIdsByVertexId.get(vertexId)?.[0] ?? null;
       if (!endpointEdgeId) {
         continue;
       }
 
       const edge = getEdge(state, endpointEdgeId);
-      if (edge.placedOnTurn === state.turn || edge.blockedByPirate || lockedEdgeIds.has(endpointEdgeId)) {
+      if (
+        edge.routeType !== "ship" ||
+        edge.placedOnTurn === state.turn ||
+        edge.blockedByPirate ||
+        lockedEdgeIds.has(endpointEdgeId)
+      ) {
         continue;
       }
-      movableEdgeIds.add(endpointEdgeId);
+      candidateSourceEdgeIds.add(endpointEdgeId);
     }
   }
 
-  return [...movableEdgeIds];
+  const targetsBySource: Record<string, string[]> = {};
+  for (const fromEdgeId of candidateSourceEdgeIds) {
+    const fromEdge = getEdge(state, fromEdgeId);
+    const savedOwnerId = fromEdge.ownerId;
+    const savedColor = fromEdge.color;
+    const savedRouteType = fromEdge.routeType ?? null;
+    const savedPlacedOnTurn = fromEdge.placedOnTurn ?? null;
+    let destinations: string[];
+    try {
+      fromEdge.ownerId = null;
+      fromEdge.color = null;
+      fromEdge.routeType = null;
+      fromEdge.placedOnTurn = null;
+      destinations = getLegalShipEdges(state, playerId, { ignoreSupplyLimit: true }).filter(
+        (edgeId) => edgeId !== fromEdgeId
+      );
+    } finally {
+      fromEdge.ownerId = savedOwnerId;
+      fromEdge.color = savedColor;
+      fromEdge.routeType = savedRouteType;
+      fromEdge.placedOnTurn = savedPlacedOnTurn;
+    }
+
+    if (destinations.length > 0) {
+      targetsBySource[fromEdgeId] = destinations;
+    }
+  }
+
+  return targetsBySource;
 }
 
 function getOwnedShipEdgeIds(state: GameState, playerId: string): string[] {
@@ -4656,6 +4930,7 @@ function createShipComponentTopology(
 
 function getOpenShipRouteEndVertexIds(
   state: GameState,
+  playerId: string,
   vertexDegreeById: ReadonlyMap<string, number>
 ): string[] {
   const openEndVertexIds: string[] = [];
@@ -4664,7 +4939,7 @@ function getOpenShipRouteEndVertexIds(
     if (degree !== 1) {
       continue;
     }
-    if (getVertex(state, vertexId).building) {
+    if (getVertex(state, vertexId).building?.ownerId === playerId) {
       continue;
     }
     openEndVertexIds.push(vertexId);
@@ -4682,8 +4957,24 @@ function updatePirateBlocks(state: GameState): void {
 
 function revealAdjacentFogTiles(state: GameState, playerId: string, edgeId: string): void {
   const edge = getEdge(state, edgeId);
+  const candidateTileIds = new Set<string>(edge.tileIds);
+  for (const vertexId of edge.vertexIds) {
+    const vertex = getVertex(state, vertexId);
+    for (const tileId of vertex.tileIds) {
+      candidateTileIds.add(tileId);
+    }
+  }
+  const orderedCandidateTileIds = [...candidateTileIds].sort((left, right) => {
+    const leftNum = Number(left.slice(5));
+    const rightNum = Number(right.slice(5));
+    if (Number.isFinite(leftNum) && Number.isFinite(rightNum) && leftNum !== rightNum) {
+      return leftNum - rightNum;
+    }
+    return sortId(left, right);
+  });
+
   let revealedAnyTile = false;
-  for (const tileId of edge.tileIds) {
+  for (const tileId of orderedCandidateTileIds) {
     const tile = getTile(state, tileId);
     if (tile.kind !== "fog" || !tile.hidden) {
       continue;
@@ -4724,16 +5015,35 @@ function revealAdjacentFogTiles(state: GameState, playerId: string, edgeId: stri
     tile.discovered = true;
     tile.kind = revealedTerrain === "sea" ? "sea" : "land";
     tile.resource = isResourceTerrain(revealedTerrain) ? revealedTerrain : "desert";
-    if (revealedTerrain !== "sea" && revealedTerrain !== "desert" && revealedTerrain !== "gold") {
+
+    let grantedResource: Resource | null = null;
+    let goldChoicePending = false;
+    if (isResourceTerrain(revealedTerrain)) {
       const reward = createEmptyResourceMap();
       reward[revealedTerrain] = 1;
       if (hasResources(state.bank, reward)) {
         state.bank = subtractResources(state.bank, reward);
         getPlayer(state, playerId).resources = addResources(getPlayer(state, playerId).resources, reward);
+        grantedResource = revealedTerrain;
       }
     } else if (revealedTerrain === "gold") {
-      state.pendingGoldSelections.push({ playerId, count: 1, source: "gold_tile" });
+      const pendingCountBefore = state.pendingGoldSelections.reduce((sum, entry) => sum + entry.count, 0);
+      enqueueGoldSelection(state, { playerId, count: 1, source: "fog_gold" });
+      const pendingCountAfter = state.pendingGoldSelections.reduce((sum, entry) => sum + entry.count, 0);
+      goldChoicePending = pendingCountAfter > pendingCountBefore;
     }
+
+    appendEvent(state, {
+      type: "fog_tile_revealed",
+      byPlayerId: playerId,
+      payload: {
+        tileId: tile.id,
+        terrain: revealedTerrain,
+        token: tile.token,
+        grantedResource,
+        goldChoicePending
+      }
+    });
   }
 
   if (revealedAnyTile) {
@@ -5076,6 +5386,9 @@ function getPirateStealTargets(state: GameState, playerId: string, tileId: strin
   for (const edgeId of tile.edgeIds) {
     const edge = getEdge(state, edgeId);
     if (edge.ownerId && edge.ownerId !== playerId && (edge.routeType === "ship" || edge.routeType === "warship")) {
+      if (isProtectedByFriendlyRobber(state, edge.ownerId, playerId)) {
+        continue;
+      }
       if (getPirateStealTypesForTarget(state, edge.ownerId).length > 0) {
         targets.add(edge.ownerId);
       }
@@ -5220,7 +5533,11 @@ function isRobberEnabled(state: GameState): boolean {
 }
 
 function isPirateEnabled(state: GameState): boolean {
-  return state.gameConfig.scenarioId !== "seafarers.wonders_of_catan";
+  return (
+    state.gameConfig.rulesFamily === "seafarers" &&
+    state.gameConfig.scenarioId !== "seafarers.wonders_of_catan" &&
+    state.gameConfig.scenarioId !== "seafarers.pirate_islands"
+  );
 }
 
 function canPlayerMovePirate(state: GameState, playerId: string): boolean {
@@ -5236,7 +5553,7 @@ function canPlayerMovePirate(state: GameState, playerId: string): boolean {
 
 function canRobberOccupyTile(state: GameState, tileId: string): boolean {
   const tile = getTile(state, tileId);
-  if (tile.terrain === "sea") {
+  if (tile.terrain === "sea" || tile.kind === "sea" || tile.hidden === true || tile.kind === "fog") {
     return false;
   }
   if (state.gameConfig.scenarioId === "seafarers.forgotten_tribe") {
@@ -6231,6 +6548,7 @@ function cloneState(state: GameState): GameState {
     board: cloneBoard(state.board),
     players: state.players.map((player) => ({
       ...player,
+      hasMovedShipThisTurn: player.hasMovedShipThisTurn === true,
       resources: cloneResourceMap(player.resources),
       developmentCards: player.developmentCards.map((card) => ({ ...card })),
       roads: [...player.roads],
