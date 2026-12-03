@@ -5,6 +5,7 @@ import {
   PLAYER_PALETTES,
   type PieceFactoryContract
 } from "../artSpec";
+import { WADA } from "../../theme/wadaPalette";
 
 type GhostKind = "road" | "ship" | "settlement" | "city" | "port" | "fortress" | "wonder";
 
@@ -43,12 +44,12 @@ function createSailTexture(
   const primary = colorToHexCss(primaryHex);
   const secondary = colorToHexCss(secondaryHex);
 
-  // Warm woven sailcloth base
-  ctx.fillStyle = isWarship ? primary : "#f5ebd6";
+  // Warm woven Wada washi sailcloth base
+  ctx.fillStyle = isWarship ? primary : WADA.sulpherYellow.hex;
   ctx.fillRect(0, 0, 256, 256);
 
   // Subtle woven linen horizontal & vertical grain
-  ctx.strokeStyle = isWarship ? "rgba(255,245,220,0.09)" : "rgba(110,85,55,0.08)";
+  ctx.strokeStyle = isWarship ? "rgba(245,236,194,0.09)" : "rgba(75,51,23,0.08)";
   ctx.lineWidth = 2;
   for (let y = 16; y < 256; y += 28) {
     ctx.beginPath();
@@ -71,12 +72,12 @@ function createSailTexture(
     ctx.fillRect(0, 0, 18, 256);
     ctx.fillRect(238, 0, 18, 256);
 
-    // Iconic Nordic/heraldic cross emblem in cream & gold trim
-    ctx.fillStyle = "#f4ead4";
+    // Iconic Nordic/heraldic cross emblem in Sulpher Yellow & Yellow Ocher trim
+    ctx.fillStyle = WADA.sulpherYellow.hex;
     ctx.fillRect(104, 20, 48, 216);
     ctx.fillRect(18, 102, 220, 48);
 
-    ctx.strokeStyle = "#d9a944";
+    ctx.strokeStyle = WADA.yellowOcher.hex;
     ctx.lineWidth = 6;
     ctx.strokeRect(104, 20, 48, 216);
     ctx.strokeRect(18, 102, 220, 48);
@@ -90,7 +91,7 @@ function createSailTexture(
     ctx.lineTo(90, 126);
     ctx.closePath();
     ctx.fill();
-    ctx.strokeStyle = "#e7be5d";
+    ctx.strokeStyle = WADA.naplesYellow.hex;
     ctx.lineWidth = 5;
     ctx.stroke();
   } else {
@@ -103,8 +104,8 @@ function createSailTexture(
     ctx.fillRect(0, 34, 256, 14);
     ctx.fillRect(0, 208, 256, 14);
 
-    // Center cream nautical compass diamond emblem
-    ctx.fillStyle = "#f7efdc";
+    // Center Sulpher Yellow nautical compass diamond emblem
+    ctx.fillStyle = WADA.sulpherYellow.hex;
     ctx.beginPath();
     ctx.moveTo(128, 76);
     ctx.lineTo(170, 128);
@@ -371,88 +372,88 @@ export function createPieceFactory(): PieceFactoryContract {
     return tex;
   };
 
-  // Shared tactile neutral materials (warm stone, cream plaster, walnut, oak, brass, lantern glow)
+  // Shared tactile neutral materials (Sanzo Wada stone, washi plaster, umber/walnut timber, ocher brass)
   const warmStoneMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xd7ccb6,
+      color: WADA.ivoryBuff.num,
       roughness: 0.86,
       metalness: 0.04
     })
   );
   const cobbleStoneMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x9b9282,
+      color: WADA.warmGray.num,
       roughness: 0.9,
       metalness: 0.04
     })
   );
   const castleStoneMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xc8bfa9,
+      color: WADA.ecru.num,
       roughness: 0.84,
       metalness: 0.05
     })
   );
   const darkSlateMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x5f5d5b,
+      color: WADA.slateColor.num,
       roughness: 0.88,
       metalness: 0.08
     })
   );
   const plasterWallMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xf4ead4,
+      color: WADA.sulpherYellow.num,
       roughness: 0.88,
       metalness: 0.02
     })
   );
   const walnutTimberMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x523621,
+      color: WADA.vandykeBrown.num,
       roughness: 0.78,
       metalness: 0.04
     })
   );
   const oakHullMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x7d4e2a,
+      color: WADA.paleRawUmber.num,
       roughness: 0.72,
       metalness: 0.06
     })
   );
   const darkOakMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x3b2517,
+      color: WADA.vandykeBrown.num,
       roughness: 0.7,
       metalness: 0.1
     })
   );
   const deckPlankMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xb18554,
+      color: WADA.isabellaColor.num,
       roughness: 0.82,
       metalness: 0.04
     })
   );
   const brassMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xd8a846,
+      color: WADA.yellowOcher.num,
       roughness: 0.3,
       metalness: 0.84
     })
   );
   const bronzeMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x9e7134,
+      color: WADA.rawSienna.num,
       roughness: 0.36,
       metalness: 0.78
     })
   );
   const windowGlowMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xffd275,
-      emissive: 0xff9f2e,
+      color: WADA.naplesYellow.num,
+      emissive: WADA.yellowOrange.num,
       emissiveIntensity: 1.25,
       roughness: 0.24,
       metalness: 0.1
@@ -460,7 +461,7 @@ export function createPieceFactory(): PieceFactoryContract {
   );
   const jibCanvasMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xf5ecd8,
+      color: WADA.sulpherYellow.num,
       roughness: 0.84,
       metalness: 0.02,
       side: THREE.DoubleSide
@@ -468,8 +469,8 @@ export function createPieceFactory(): PieceFactoryContract {
   );
   const wakeFoamMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xedf9fc,
-      emissive: 0x5fb8cf,
+      color: WADA.nileBlue.num,
+      emissive: WADA.veniceGreen.num,
       emissiveIntensity: 0.15,
       transparent: true,
       opacity: 0.68,
@@ -480,8 +481,8 @@ export function createPieceFactory(): PieceFactoryContract {
   );
   const ghostRingMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xf6cf68,
-      emissive: 0xe6a62c,
+      color: WADA.naplesYellow.num,
+      emissive: WADA.yellowOcher.num,
       emissiveIntensity: 0.75,
       transparent: true,
       opacity: 0.84,
@@ -567,7 +568,7 @@ export function createPieceFactory(): PieceFactoryContract {
       ),
       ghostTrim: trackMat(
         new THREE.MeshStandardMaterial({
-          color: 0xffe49e,
+          color: WADA.naplesYellow.num,
           emissive: palette.primary,
           emissiveIntensity: 0.85,
           transparent: true,

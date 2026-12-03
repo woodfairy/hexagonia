@@ -117,7 +117,7 @@
     "seatEmpty": "Open Seat",
     "seatJoin": "Take Seat",
     "seatOccupied": "Occupied",
-    "seatsTitle": "Crew ({count}/6)",
+    "seatsTitle": "Crew ({count}/{max})",
     "settingsTitle": "Scenario & Rules",
     "rulesFamily": "Edition",
     "familyBase": "Base Game",

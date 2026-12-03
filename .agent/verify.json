@@ -12,7 +12,7 @@
     "references/seafarers/rendered/**"
   ],
   "fast_gate": [
-    "backend-typecheck"
+    "typecheck"
   ],
   "profiles": {
     "backend-typecheck": {
@@ -75,6 +75,19 @@
       ],
       "commands": [
         ["corepack", "pnpm", "--filter", "@hexagonia/web", "run", "build"]
+      ]
+    },
+    "web-e2e": {
+      "description": "Run headless Chromium WebGL + UI end-to-end and multi-viewport visual verification against @hexagonia/web dist and @hexagonia/rules.",
+      "cost": "slow",
+      "resources": ["cpu"],
+      "setup": [
+        ["corepack", "pnpm", "install", "--frozen-lockfile", "--prefer-offline"],
+        ["corepack", "pnpm", "--filter", "@hexagonia/shared", "--filter", "@hexagonia/rules", "run", "build"],
+        ["corepack", "pnpm", "--filter", "@hexagonia/web", "run", "build"]
+      ],
+      "commands": [
+        ["node", "apps/web/scripts/e2e-visual-verify.mjs"]
       ]
     },
     "full": {

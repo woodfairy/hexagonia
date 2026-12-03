@@ -1,3 +1,3 @@
 export const browserTheme = {
-  color: "#0e3a54"
+  color: "#12354e"
 };

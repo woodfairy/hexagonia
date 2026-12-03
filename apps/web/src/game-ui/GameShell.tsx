@@ -1,106 +1,269 @@
-import { useMemo } from "react";
-import { SCENARIO_IDS, type ScenarioId } from "@hexagonia/shared";
+import { useCallback, useEffect, useMemo } from "react";
 import { GameCanvas } from "../scene/GameCanvas";
-import type { SceneInteractionCallbacks } from "../scene/artSpec";
-import { hudStore, requestCamera, setPreviewScenario, setShowcaseMode } from "../state/hudStore";
+import { useI18n } from "../i18n";
+import {
+  clearTransientSelection,
+  hudStore,
+  requestCamera,
+  setOpenPanel,
+  setShowcaseMode
+} from "../state/hudStore";
+import { connectMatch, leaveMatchView, matchStore } from "../state/matchStore";
+import { clearRoomState, refreshMyRooms, roomStore } from "../state/roomStore";
+import { bootstrapSession, sessionStore } from "../state/sessionStore";
 import { useStore } from "../state/store";
+import { CameraIcon, CompassIcon, CloseIcon } from "../art/PieceIcons";
+import { playSfx } from "../audio/soundEngine";
+import { createMatchBoardCallbacks, MatchHud } from "./hud/MatchHud";
+import { AdminModal } from "./modals/AdminModal";
+import { CodexModal } from "./modals/CodexModal";
+import { SettingsModal } from "./modals/SettingsModal";
+import { ChartTableRoom } from "./screens/ChartTableRoom";
+import { HarborLobby } from "./screens/HarborLobby";
+import { TitleScreen } from "./screens/TitleScreen";
+import { VictoryOverlay } from "./screens/VictoryOverlay";
+import "./styles/screens.css";
 
 export function GameShell() {
+  const { t } = useI18n();
+  const bootstrapped = useStore(sessionStore, (s) => s.bootstrapped);
+  const user = useStore(sessionStore, (s) => s.user);
+  const activeRoom = useStore(roomStore, (s) => s.activeRoom);
+  const activeMatchId = useStore(matchStore, (s) => s.activeMatchId);
+  const snapshot = useStore(matchStore, (s) => s.snapshot);
   const showcaseMode = useStore(hudStore, (s) => s.showcaseMode);
+  const openPanel = useStore(hudStore, (s) => s.openPanel);
   const previewScenarioId = useStore(hudStore, (s) => s.previewScenarioId);
 
-  const callbacks = useMemo<SceneInteractionCallbacks>(
-    () => ({
-      onClickVertex: () => {},
-      onClickEdge: () => {},
-      onClickTile: () => {},
-      onClickPirateFrame: () => {},
-      onHoverTarget: () => {}
-    }),
-    []
-  );
+  useEffect(() => {
+    void bootstrapSession();
+  }, []);
 
-  const mode = showcaseMode ? "showcase" : "room_preview";
+  useEffect(() => {
+    if (user) {
+      void refreshMyRooms();
+    } else {
+      clearRoomState();
+      leaveMatchView();
+      clearTransientSelection();
+      setOpenPanel("none");
+    }
+  }, [user?.id]);
+
+  // If the user's active room enters a live match while staged, connect automatically.
+  useEffect(() => {
+    if (user && activeRoom?.status === "in_match" && activeRoom.matchId && activeMatchId !== activeRoom.matchId) {
+      connectMatch(activeRoom.matchId);
+    }
+  }, [user, activeRoom?.status, activeRoom?.matchId, activeMatchId]);
+
+  const handleEnterMatch = useCallback((matchId: string) => {
+    clearTransientSelection();
+    setOpenPanel("none");
+    connectMatch(matchId);
+  }, []);
+
+  const handleLeaveMatch = useCallback(() => {
+    playSfx("ui_click");
+    leaveMatchView();
+    clearTransientSelection();
+    setOpenPanel("none");
+    if (sessionStore.getState().user) {
+      void refreshMyRooms();
+    }
+  }, []);
+
+  const boardCallbacks = useMemo(() => createMatchBoardCallbacks(), []);
+
+  const sceneMode = showcaseMode
+    ? "showcase"
+    : user && activeMatchId && snapshot
+      ? "match"
+      : user && activeRoom
+        ? "room_preview"
+        : "landing";
+
+  const codexScenarioId =
+    snapshot?.gameConfig.scenarioId ??
+    activeRoom?.gameConfig.scenarioId ??
+    previewScenarioId;
 
   return (
     <div style={{ position: "relative", width: "100%", height: "100%", overflow: "hidden" }}>
-      <GameCanvas mode={mode} callbacks={callbacks} />
-      <div
-        style={{
-          position: "fixed",
-          top: 16,
-          left: 16,
-          zIndex: 20,
-          display: "flex",
-          gap: 8,
-          alignItems: "center",
-          padding: "8px 14px",
-          borderRadius: "var(--radius-md)",
-          background: "var(--wood-glass)",
-          border: "var(--border-brass)",
-          boxShadow: "var(--shadow-panel)",
-          backdropFilter: "blur(10px)"
-        }}
-      >
-        <strong style={{ fontFamily: "var(--font-display)", color: "var(--brass-bright)", letterSpacing: "0.04em" }}>
-          HEXAGONIA 3D
-        </strong>
-        <button
-          type="button"
-          onClick={() => setShowcaseMode(!showcaseMode)}
+      <GameCanvas mode={sceneMode} callbacks={boardCallbacks} />
+
+      {showcaseMode ? (
+        <div
           style={{
-            padding: "5px 10px",
-            borderRadius: "var(--radius-xs)",
-            background: showcaseMode ? "var(--brass-base)" : "var(--wood-mid)",
-            color: showcaseMode ? "var(--ink-primary)" : "var(--text-light)",
-            fontWeight: 600,
-            fontSize: 12
+            position: "fixed",
+            top: "calc(16px + var(--safe-top))",
+            left: "calc(16px + var(--safe-left))",
+            zIndex: "var(--z-hud)",
+            display: "flex",
+            flexWrap: "wrap",
+            gap: 8,
+            alignItems: "center",
+            padding: "8px 14px",
+            borderRadius: "var(--radius-md)",
+            background: "var(--wood-glass-strong)",
+            border: "var(--border-brass)",
+            boxShadow: "var(--shadow-panel)",
+            backdropFilter: "blur(10px)"
           }}
         >
-          {showcaseMode ? "3D Showcase" : "Scenario Preview"}
-        </button>
-        {!showcaseMode && (
-          <select
-            value={previewScenarioId}
-            onChange={(e) => setPreviewScenario(e.target.value as ScenarioId, 4)}
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "var(--brass-bright)", fontFamily: "var(--font-display)", fontWeight: 700, letterSpacing: "0.04em" }}>
+            <CompassIcon size={18} />
+            {t("brand.name")} 3D
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              playSfx("ui_click");
+              requestCamera({ preset: "isometric" });
+            }}
+            style={{ padding: "5px 10px", borderRadius: "var(--radius-xs)", background: "var(--wood-mid)", color: "var(--text-warm)", fontSize: 12, fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 5 }}
+          >
+            <CameraIcon size={14} />
+            {t("settings.cameraIsometric")}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              playSfx("ui_click");
+              requestCamera({ preset: "tactical" });
+            }}
+            style={{ padding: "5px 10px", borderRadius: "var(--radius-xs)", background: "var(--wood-mid)", color: "var(--text-warm)", fontSize: 12, fontWeight: 600 }}
+          >
+            {t("settings.cameraTactical")}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              playSfx("ui_click");
+              requestCamera({ preset: "dramatic" });
+            }}
+            style={{ padding: "5px 10px", borderRadius: "var(--radius-xs)", background: "var(--wood-mid)", color: "var(--text-warm)", fontSize: 12, fontWeight: 600 }}
+          >
+            {t("settings.cameraDramatic")}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              playSfx("ui_click");
+              setShowcaseMode(false);
+            }}
+            style={{ padding: "5px 10px", borderRadius: "var(--radius-xs)", background: "var(--brass-base)", color: "var(--ink-primary)", fontSize: 12, fontWeight: 700, display: "inline-flex", alignItems: "center", gap: 4 }}
+          >
+            <CloseIcon size={14} />
+            {t("common.close")}
+          </button>
+        </div>
+      ) : !bootstrapped ? (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: "var(--z-hud)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            pointerEvents: "none"
+          }}
+        >
+          <div
             style={{
-              padding: "4px 8px",
-              borderRadius: "var(--radius-xs)",
-              background: "var(--wood-dark)",
-              color: "var(--text-light)",
+              display: "flex",
+              alignItems: "center",
+              gap: 12,
+              padding: "14px 24px",
+              borderRadius: "var(--radius-lg)",
+              background: "var(--wood-glass-strong)",
               border: "var(--border-brass)",
-              fontSize: 12
+              boxShadow: "var(--shadow-panel)",
+              color: "var(--brass-bright)",
+              fontFamily: "var(--font-display)",
+              fontSize: 18,
+              letterSpacing: "0.05em"
             }}
           >
-            {SCENARIO_IDS.map((id) => (
-              <option key={id} value={id}>
-                {id}
-              </option>
-            ))}
-          </select>
-        )}
-        <button
-          type="button"
-          onClick={() => requestCamera({ preset: "isometric" })}
-          style={{ padding: "4px 8px", fontSize: 12, color: "var(--text-warm)" }}
-        >
-          Iso
-        </button>
-        <button
-          type="button"
-          onClick={() => requestCamera({ preset: "tactical" })}
-          style={{ padding: "4px 8px", fontSize: 12, color: "var(--text-warm)" }}
-        >
-          Top
-        </button>
-        <button
-          type="button"
-          onClick={() => requestCamera({ preset: "dramatic" })}
-          style={{ padding: "4px 8px", fontSize: 12, color: "var(--text-warm)" }}
-        >
-          Low
-        </button>
-      </div>
+            <CompassIcon size={22} />
+            <span>{t("common.loading")}</span>
+          </div>
+        </div>
+      ) : !user ? (
+        <TitleScreen />
+      ) : activeMatchId ? (
+        snapshot ? (
+          <>
+            <MatchHud snapshot={snapshot} onLeaveMatch={handleLeaveMatch} />
+            {snapshot.phase === "game_over" && (
+              <VictoryOverlay snapshot={snapshot} onReturnToHarbor={handleLeaveMatch} />
+            )}
+          </>
+        ) : (
+          <div
+            style={{
+              position: "fixed",
+              inset: 0,
+              zIndex: "var(--z-hud)",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 14
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 12,
+                padding: "16px 26px",
+                borderRadius: "var(--radius-lg)",
+                background: "var(--wood-glass-strong)",
+                border: "var(--border-brass)",
+                boxShadow: "var(--shadow-panel)",
+                color: "var(--text-light)",
+                fontFamily: "var(--font-display)",
+                fontSize: 17
+              }}
+            >
+              <CompassIcon size={22} />
+              <span>{t("hud.reconnecting")}</span>
+            </div>
+            <button
+              type="button"
+              onClick={handleLeaveMatch}
+              style={{
+                padding: "8px 18px",
+                borderRadius: "var(--radius-pill)",
+                background: "var(--wood-dark)",
+                border: "var(--border-brass)",
+                color: "var(--text-warm)",
+                fontWeight: 600,
+                fontSize: 13
+              }}
+            >
+              {t("victory.returnToHarbor")}
+            </button>
+          </div>
+        )
+      ) : activeRoom ? (
+        <ChartTableRoom onEnterMatch={handleEnterMatch} />
+      ) : (
+        <HarborLobby onEnterMatch={handleEnterMatch} />
+      )}
+
+      {openPanel === "settings" && <SettingsModal onClose={() => setOpenPanel("none")} />}
+      {openPanel === "codex" && (
+        <CodexModal
+          onClose={() => setOpenPanel("none")}
+          {...(codexScenarioId ? { initialScenarioId: codexScenarioId } : {})}
+        />
+      )}
+      {openPanel === "admin" && user?.role === "admin" && (
+        <AdminModal onClose={() => setOpenPanel("none")} />
+      )}
     </div>
   );
 }

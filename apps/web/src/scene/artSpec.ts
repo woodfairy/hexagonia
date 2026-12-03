@@ -17,6 +17,7 @@ import type {
   WonderId
 } from "@hexagonia/shared";
 import type { CameraPreset, QualityTier } from "../state/settingsStore";
+import { WADA } from "../theme/wadaPalette";
 
 /**
  * Hexagonia Greenfield 3D Art & Scale Specification.
@@ -112,7 +113,8 @@ export function boardToWorld(rawX: number, rawY: number, origin: BoardOrigin): W
 }
 
 /**
- * Rich, warm, sunlit tactile material palettes — ZERO monochrome plastic, ZERO neon purple.
+ * Official Sanzo Wada (Haishoku Sōkan) 3D material palettes — synced with docs/color-ci.md
+ * and apps/web/src/theme/wadaPalette.ts.
  */
 export interface PlayerPalette {
   primary: number;     // Roof tiles, billowing main sail, banner cloth
@@ -122,12 +124,42 @@ export interface PlayerPalette {
 }
 
 export const PLAYER_PALETTES: Record<PlayerColor, PlayerPalette> = {
-  red: { primary: 0xc93b2b, secondary: 0x7a1c14, emissive: 0x45120c, cssHex: "#c93b2b" },
-  blue: { primary: 0x2569b4, secondary: 0x123a6c, emissive: 0x0d2849, cssHex: "#2569b4" },
-  white: { primary: 0xefe7d4, secondary: 0xa4947a, emissive: 0x453e31, cssHex: "#efe7d4" },
-  orange: { primary: 0xe2771b, secondary: 0x8c410a, emissive: 0x4a2206, cssHex: "#e2771b" },
-  green: { primary: 0x2c8b4d, secondary: 0x17522c, emissive: 0x0c3018, cssHex: "#2c8b4d" },
-  purple: { primary: 0x7e46a8, secondary: 0x482366, emissive: 0x2a1440, cssHex: "#7e46a8" }
+  red: {
+    primary: WADA.scarlet.num,
+    secondary: WADA.vandykeRed.num,
+    emissive: WADA.paleBurntLake.num,
+    cssHex: WADA.scarlet.hex
+  },
+  blue: {
+    primary: WADA.blue.num,
+    secondary: WADA.deepLyonsBlue.num,
+    emissive: WADA.darkTyrianBlue.num,
+    cssHex: WADA.blue.hex
+  },
+  white: {
+    primary: WADA.sulpherYellow.num,
+    secondary: WADA.ecru.num,
+    emissive: WADA.paleRawUmber.num,
+    cssHex: WADA.sulpherYellow.hex
+  },
+  orange: {
+    primary: WADA.orange.num,
+    secondary: WADA.burntSienna.num,
+    emissive: WADA.madderBrown.num,
+    cssHex: WADA.orange.hex
+  },
+  green: {
+    primary: WADA.green.num,
+    secondary: WADA.diamineGreen.num,
+    emissive: WADA.deepSlateGreen.num,
+    cssHex: WADA.green.hex
+  },
+  purple: {
+    primary: WADA.aconiteViolet.num,
+    secondary: WADA.violet.num,
+    emissive: WADA.cotingaPurple.num,
+    cssHex: WADA.aconiteViolet.hex
+  }
 };
 
 export interface BiomePalette {
@@ -141,86 +173,86 @@ export interface BiomePalette {
 
 export const BIOME_PALETTES: Record<TileTerrain | "fog", BiomePalette> = {
   lumber: {
-    baseTop: 0x3b6e3c,
-    baseSlope: 0x5c4630,
-    beachRim: 0xd9c28f,
-    accentA: 0x224c28,
-    accentB: 0x4e8544,
+    baseTop: WADA.cossackGreen.num,
+    baseSlope: WADA.paleRawUmber.num,
+    beachRim: WADA.ivoryBuff.num,
+    accentA: WADA.deepSlateOlive.num,
+    accentB: WADA.oliveGreen.num,
     roughness: 0.86
   },
   brick: {
-    baseTop: 0xb95c36,
-    baseSlope: 0x863b21,
-    beachRim: 0xd7b98b,
-    accentA: 0xd2774b,
-    accentB: 0x6f2d19,
+    baseTop: WADA.burntSienna.num,
+    baseSlope: WADA.haysRusset.num,
+    beachRim: WADA.ecru.num,
+    accentA: WADA.cinnamonRufous.num,
+    accentB: WADA.madderBrown.num,
     roughness: 0.84
   },
   wool: {
-    baseTop: 0x7eb448,
-    baseSlope: 0x6b5c3e,
-    beachRim: 0xdec896,
-    accentA: 0x99cc5f,
-    accentB: 0xf6f0df,
+    baseTop: WADA.oilGreen.num,
+    baseSlope: WADA.lightBrownishOlive.num,
+    beachRim: WADA.ivoryBuff.num,
+    accentA: WADA.yellowGreen.num,
+    accentB: WADA.sulpherYellow.num,
     roughness: 0.88
   },
   grain: {
-    baseTop: 0xdba832,
-    baseSlope: 0x8f6b32,
-    beachRim: 0xe3cb97,
-    accentA: 0xf2c852,
-    accentB: 0xb58120,
+    baseTop: WADA.yellowOcher.num,
+    baseSlope: WADA.orangeCitrine.num,
+    beachRim: WADA.ivoryBuff.num,
+    accentA: WADA.naplesYellow.num,
+    accentB: WADA.rawSienna.num,
     roughness: 0.82
   },
   ore: {
-    baseTop: 0x66707c,
-    baseSlope: 0x464f5a,
-    beachRim: 0xbda988,
-    accentA: 0x96a3b1,
-    accentB: 0xf0f4f8,
+    baseTop: WADA.darkMediciBlue.num,
+    baseSlope: WADA.slateColor.num,
+    beachRim: WADA.ecru.num,
+    accentA: WADA.salviaBlue.num,
+    accentB: WADA.white.num,
     roughness: 0.78
   },
   desert: {
-    baseTop: 0xdcb975,
-    baseSlope: 0xb48c4d,
-    beachRim: 0xe5ca92,
-    accentA: 0xe8c98a,
-    accentB: 0x2f8799,
+    baseTop: WADA.isabellaColor.num,
+    baseSlope: WADA.ochraceousSalmon.num,
+    beachRim: WADA.ivoryBuff.num,
+    accentA: WADA.ivoryBuff.num,
+    accentB: WADA.greenBlue.num,
     roughness: 0.9
   },
   gold: {
-    baseTop: 0x96753f,
-    baseSlope: 0x6c5128,
-    beachRim: 0xdec488,
-    accentA: 0xf2c641,
-    accentB: 0x2f9fb3,
+    baseTop: WADA.khaki.num,
+    baseSlope: WADA.sepia.num,
+    beachRim: WADA.ivoryBuff.num,
+    accentA: WADA.orangeYellow.num,
+    accentB: WADA.cerulianBlue.num,
     roughness: 0.56
   },
   sea: {
-    baseTop: 0x155d80,
-    baseSlope: 0x0c3d59,
-    beachRim: 0x2c8ca3,
-    accentA: 0x2b91a8,
-    accentB: 0xdcf4f2,
+    baseTop: WADA.antwarpBlue.num,
+    baseSlope: WADA.vandarPoelsBlue.num,
+    beachRim: WADA.greenBlue.num,
+    accentA: WADA.cerulianBlue.num,
+    accentB: WADA.nileBlue.num,
     roughness: 0.25
   },
   fog: {
-    baseTop: 0xe8eff2,
-    baseSlope: 0xbcccd6,
-    beachRim: 0xd4e2e8,
-    accentA: 0xffffff,
-    accentB: 0xd9a441,
+    baseTop: WADA.nileBlue.num,
+    baseSlope: WADA.lightGlaucousBlue.num,
+    beachRim: WADA.paleKingsBlue.num,
+    accentA: WADA.white.num,
+    accentB: WADA.yellowOcher.num,
     roughness: 0.94
   }
 };
 
 export const PORT_ACCENT_COLORS: Record<PortType, number> = {
-  generic: 0xe5c88a,
-  brick: 0xc25530,
-  lumber: 0x2f703e,
-  wool: 0x7eb548,
-  grain: 0xdfa729,
-  ore: 0x637182
+  generic: WADA.ivoryBuff.num,
+  brick: WADA.burntSienna.num,
+  lumber: WADA.diamineGreen.num,
+  wool: WADA.oilGreen.num,
+  grain: WADA.yellowOcher.num,
+  ore: WADA.slateColor.num
 };
 
 export interface QualityProfile {

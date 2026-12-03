@@ -17,6 +17,7 @@ import {
   type PickTargetData,
   type QualityProfile
 } from "../artSpec";
+import { WADA, wadaRgba } from "../../theme/wadaPalette";
 
 const SQRT3_HALF = Math.sqrt(3) * 0.5;
 const TOKEN_CLEAR_RADIUS = 0.58;
@@ -306,24 +307,24 @@ function createFogMedallionTexture(): THREE.CanvasTexture {
     const cx = size * 0.5;
     const cy = size * 0.5;
 
-    // Deep navy-slate inlaid compass medallion
+    // Deep Wada Aizome indigo inlaid compass medallion
     const grad = ctx.createRadialGradient(cx - 12, cy - 12, 8, cx, cy, size * 0.48);
-    grad.addColorStop(0, "#244760");
-    grad.addColorStop(0.72, "#152c3e");
-    grad.addColorStop(1, "#0d1c29");
+    grad.addColorStop(0, WADA.vandarPoelsBlue.hex);
+    grad.addColorStop(0.72, WADA.darkTyrianBlue.hex);
+    grad.addColorStop(1, WADA.deepIndigo.hex);
     ctx.fillStyle = grad;
     ctx.beginPath();
     ctx.arc(cx, cy, size * 0.47, 0, Math.PI * 2);
     ctx.fill();
 
-    // Burnished brass concentric filigree
-    ctx.strokeStyle = "#e3b455";
+    // Burnished Yellow Ocher concentric filigree
+    ctx.strokeStyle = WADA.yellowOcher.hex;
     ctx.lineWidth = 8;
     ctx.beginPath();
     ctx.arc(cx, cy, size * 0.44, 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.strokeStyle = "rgba(227, 180, 85, 0.48)";
+    ctx.strokeStyle = wadaRgba(WADA.yellowOcher, 0.52);
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.arc(cx, cy, size * 0.36, 0, Math.PI * 2);
@@ -332,7 +333,7 @@ function createFogMedallionTexture(): THREE.CanvasTexture {
     // 8 subtle compass ticks
     for (let i = 0; i < 8; i += 1) {
       const a = (i / 8) * Math.PI * 2;
-      ctx.strokeStyle = "#e8bf66";
+      ctx.strokeStyle = WADA.naplesYellow.hex;
       ctx.lineWidth = 4;
       ctx.beginPath();
       ctx.moveTo(cx + Math.cos(a) * size * 0.36, cy + Math.sin(a) * size * 0.36);
@@ -340,8 +341,8 @@ function createFogMedallionTexture(): THREE.CanvasTexture {
       ctx.stroke();
     }
 
-    // Embossed burnished gold '?' emblem
-    ctx.fillStyle = "#fae099";
+    // Embossed Naples Yellow '?' emblem
+    ctx.fillStyle = WADA.naplesYellow.hex;
     ctx.font = `700 132px Georgia, "Palatino Linotype", serif`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
@@ -541,7 +542,7 @@ class BiomeFactoryImpl implements BiomeFactoryContract {
 
     this.rockSkirtMat = this.trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0x4b463d,
+        color: WADA.slateColor.num,
         roughness: 0.92,
         metalness: 0.04,
         flatShading: true
@@ -558,8 +559,8 @@ class BiomeFactoryImpl implements BiomeFactoryContract {
 
     this.slotBrassMat = this.trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0xdca84a,
-        emissive: 0x5c3e0d,
+        color: WADA.yellowOcher.num,
+        emissive: WADA.rawSienna.num,
         emissiveIntensity: 0.35,
         roughness: 0.34,
         metalness: 0.72
@@ -568,7 +569,7 @@ class BiomeFactoryImpl implements BiomeFactoryContract {
 
     this.slotFillMat = this.trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0xf0dcab,
+        color: WADA.ivoryBuff.num,
         roughness: 0.8,
         metalness: 0.05,
         transparent: true,
@@ -577,90 +578,90 @@ class BiomeFactoryImpl implements BiomeFactoryContract {
       })
     );
 
-    // Forest
-    this.barkMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x623f24, roughness: 0.9 }));
-    this.pineDarkMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x1f4926, roughness: 0.85, flatShading: true }));
-    this.pineMidMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x2e6132, roughness: 0.84, flatShading: true }));
-    this.pineSunMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x427c3d, roughness: 0.82, flatShading: true }));
-    this.oakLightMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x5d9444, roughness: 0.84, flatShading: true }));
-    this.cabinRoofMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x873f25, roughness: 0.8 }));
-    this.timberLightMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xb68652, roughness: 0.82 }));
+    // Forest (Sanzo Wada botanical greens & umber wood)
+    this.barkMat = this.trackMat(new THREE.MeshStandardMaterial({ color: WADA.vandykeBrown.num, roughness: 0.9 }));
+    this.pineDarkMat = this.trackMat(new THREE.MeshStandardMaterial({ color: WADA.deepSlateOlive.num, roughness: 0.85, flatShading: true }));
+    this.pineMidMat = this.trackMat(new THREE.MeshStandardMaterial({ color: WADA.diamineGreen.num, roughness: 0.84, flatShading: true }));
+    this.pineSunMat = this.trackMat(new THREE.MeshStandardMaterial({ color: WADA.cossackGreen.num, roughness: 0.82, flatShading: true }));
+    this.oakLightMat = this.trackMat(new THREE.MeshStandardMaterial({ color: WADA.oliveGreen.num, roughness: 0.84, flatShading: true }));
+    this.cabinRoofMat = this.trackMat(new THREE.MeshStandardMaterial({ color: WADA.haysRusset.num, roughness: 0.8 }));
+    this.timberLightMat = this.trackMat(new THREE.MeshStandardMaterial({ color: WADA.paleRawUmber.num, roughness: 0.82 }));
     this.windowGlowMat = this.trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0xffd275,
-        emissive: 0xffa629,
+        color: WADA.naplesYellow.num,
+        emissive: WADA.yellowOrange.num,
         emissiveIntensity: 0.9,
         roughness: 0.3
       })
     );
 
-    // Brick hills
-    this.clayHillMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xb85832, roughness: 0.85, flatShading: true }));
-    this.clayBrightMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xd3784a, roughness: 0.84, flatShading: true }));
-    this.kilnDarkMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x73301c, roughness: 0.88 }));
-    this.brickStackMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xc24c28, roughness: 0.8 }));
+    // Brick hills (Plate #343 Burnt Sienna & terracotta mineral tones)
+    this.clayHillMat = this.trackMat(new THREE.MeshStandardMaterial({ color: WADA.burntSienna.num, roughness: 0.85, flatShading: true }));
+    this.clayBrightMat = this.trackMat(new THREE.MeshStandardMaterial({ color: WADA.cinnamonRufous.num, roughness: 0.84, flatShading: true }));
+    this.kilnDarkMat = this.trackMat(new THREE.MeshStandardMaterial({ color: WADA.madderBrown.num, roughness: 0.88 }));
+    this.brickStackMat = this.trackMat(new THREE.MeshStandardMaterial({ color: WADA.brickRed.num, roughness: 0.8 }));
 
-    // Wool pastures
-    this.woolCreamMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xf7f1e1, roughness: 0.92 }));
-    this.sheepFaceMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x2f2620, roughness: 0.84 }));
-    this.dryStoneMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xa69d8c, roughness: 0.9, flatShading: true }));
-    this.flowerYellowMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xf7d248, roughness: 0.7 }));
-    this.flowerWhiteMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xfdfaf2, roughness: 0.7 }));
+    // Wool pastures (Plate #245 Oil Green & Sulpher Yellow fleece)
+    this.woolCreamMat = this.trackMat(new THREE.MeshStandardMaterial({ color: WADA.sulpherYellow.num, roughness: 0.92 }));
+    this.sheepFaceMat = this.trackMat(new THREE.MeshStandardMaterial({ color: WADA.sumiBlack.num, roughness: 0.84 }));
+    this.dryStoneMat = this.trackMat(new THREE.MeshStandardMaterial({ color: WADA.warmGray.num, roughness: 0.9, flatShading: true }));
+    this.flowerYellowMat = this.trackMat(new THREE.MeshStandardMaterial({ color: WADA.lemonYellow.num, roughness: 0.7 }));
+    this.flowerWhiteMat = this.trackMat(new THREE.MeshStandardMaterial({ color: WADA.white.num, roughness: 0.7 }));
 
-    // Grain wheat fields
-    this.wheatRowMatA = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xe6b53a, roughness: 0.82 }));
-    this.wheatRowMatB = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xc99422, roughness: 0.84 }));
-    this.hayBaleMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xebca5c, roughness: 0.88 }));
-    this.plasterMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xf2e7d0, roughness: 0.82 }));
+    // Grain wheat fields (Plate #126 / #325 Yellow Ocher & Naples Yellow)
+    this.wheatRowMatA = this.trackMat(new THREE.MeshStandardMaterial({ color: WADA.yellowOcher.num, roughness: 0.82 }));
+    this.wheatRowMatB = this.trackMat(new THREE.MeshStandardMaterial({ color: WADA.khaki.num, roughness: 0.84 }));
+    this.hayBaleMat = this.trackMat(new THREE.MeshStandardMaterial({ color: WADA.naplesYellow.num, roughness: 0.88 }));
+    this.plasterMat = this.trackMat(new THREE.MeshStandardMaterial({ color: WADA.sulpherYellow.num, roughness: 0.82 }));
     this.canvasSailMat = this.trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0xfaf2de,
+        color: WADA.sulpherYellow.num,
         roughness: 0.78,
         side: THREE.DoubleSide
       })
     );
 
-    // Ore mountains
-    this.mountainSlateMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x626d7a, roughness: 0.82, flatShading: true }));
-    this.mountainDarkMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x454e59, roughness: 0.86, flatShading: true }));
-    this.snowMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xf2f6fa, roughness: 0.65, flatShading: true }));
-    this.mineTunnelMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x171412, roughness: 0.95 }));
-    this.ironMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x525c68, roughness: 0.36, metalness: 0.72 }));
+    // Ore mountains (Plate #243 / #245 Slate, Dark Medici Blue & Salvia Blue)
+    this.mountainSlateMat = this.trackMat(new THREE.MeshStandardMaterial({ color: WADA.darkMediciBlue.num, roughness: 0.82, flatShading: true }));
+    this.mountainDarkMat = this.trackMat(new THREE.MeshStandardMaterial({ color: WADA.slateColor.num, roughness: 0.86, flatShading: true }));
+    this.snowMat = this.trackMat(new THREE.MeshStandardMaterial({ color: WADA.white.num, roughness: 0.65, flatShading: true }));
+    this.mineTunnelMat = this.trackMat(new THREE.MeshStandardMaterial({ color: WADA.sumiBlack.num, roughness: 0.95 }));
+    this.ironMat = this.trackMat(new THREE.MeshStandardMaterial({ color: WADA.plumbeous.num, roughness: 0.36, metalness: 0.72 }));
     this.oreGlintMat = this.trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0x99b3cc,
+        color: WADA.salviaBlue.num,
         roughness: 0.22,
         metalness: 0.84,
         flatShading: true
       })
     );
 
-    // Desert
-    this.duneSandMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xe4c27c, roughness: 0.9 }));
-    this.sandstoneMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xb98d52, roughness: 0.88, flatShading: true }));
+    // Desert (Isabella, Ivory Buff, Ochraceous Salmon & Green Blue oasis)
+    this.duneSandMat = this.trackMat(new THREE.MeshStandardMaterial({ color: WADA.ivoryBuff.num, roughness: 0.9 }));
+    this.sandstoneMat = this.trackMat(new THREE.MeshStandardMaterial({ color: WADA.ochraceousSalmon.num, roughness: 0.88, flatShading: true }));
     this.oasisWaterMat = this.trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0x2a9db0,
+        color: WADA.greenBlue.num,
         roughness: 0.14,
         metalness: 0.18
       })
     );
-    this.palmFrondMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x3b7d3b, roughness: 0.78 }));
+    this.palmFrondMat = this.trackMat(new THREE.MeshStandardMaterial({ color: WADA.cossackGreen.num, roughness: 0.78 }));
 
-    // Gold river
-    this.canyonRockMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x8f6c39, roughness: 0.84, flatShading: true }));
-    this.canyonLightMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xb78f51, roughness: 0.82, flatShading: true }));
+    // Gold river (Sepia / Orange Citrine canyon, Cerulian river, Orange Yellow gold)
+    this.canyonRockMat = this.trackMat(new THREE.MeshStandardMaterial({ color: WADA.orangeCitrine.num, roughness: 0.84, flatShading: true }));
+    this.canyonLightMat = this.trackMat(new THREE.MeshStandardMaterial({ color: WADA.isabellaColor.num, roughness: 0.82, flatShading: true }));
     this.goldRiverMat = this.trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0x2fa6ba,
+        color: WADA.cerulianBlue.num,
         roughness: 0.14,
         metalness: 0.22
       })
     );
     this.goldNuggetMat = this.trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0xf8c93e,
-        emissive: 0x6b4706,
+        color: WADA.orangeYellow.num,
+        emissive: WADA.rawSienna.num,
         emissiveIntensity: 0.28,
         roughness: 0.18,
         metalness: 0.9,
@@ -671,7 +672,7 @@ class BiomeFactoryImpl implements BiomeFactoryContract {
     // Fog clouds & brass medallion
     this.fogCloudTopMat = this.trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0xf7fafc,
+        color: WADA.white.num,
         roughness: 0.94,
         metalness: 0.0,
         transparent: true,
@@ -680,7 +681,7 @@ class BiomeFactoryImpl implements BiomeFactoryContract {
     );
     this.fogCloudUnderMat = this.trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0xd3e3ec,
+        color: WADA.nileBlue.num,
         roughness: 0.96,
         metalness: 0.0,
         transparent: true,
@@ -699,7 +700,7 @@ class BiomeFactoryImpl implements BiomeFactoryContract {
     );
     this.fogBrassMat = this.trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0xdba84b,
+        color: WADA.yellowOcher.num,
         roughness: 0.28,
         metalness: 0.82
       })
@@ -1137,8 +1138,8 @@ class BiomeFactoryImpl implements BiomeFactoryContract {
 
     // Hero beehive terracotta brick kiln with warm pulsing ember glow
     const emberMat = new THREE.MeshStandardMaterial({
-      color: 0xff8030,
-      emissive: 0xff5a12,
+      color: WADA.orange.num,
+      emissive: WADA.peachRed.num,
       emissiveIntensity: 1.35,
       roughness: 0.35
     });

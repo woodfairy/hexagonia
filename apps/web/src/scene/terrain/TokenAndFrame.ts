@@ -5,6 +5,7 @@ import {
   WATER_LEVEL_Y,
   type BoardOrigin
 } from "../artSpec";
+import { WADA, wadaRgba } from "../../theme/wadaPalette";
 
 const PIP_COUNTS: Record<number, number> = {
   2: 1,
@@ -31,18 +32,18 @@ function createTokenFaceTexture(value: number): THREE.CanvasTexture {
     const cy = size * 0.5;
     const isHot = value === 6 || value === 8;
 
-    // Warm carved ivory-maple wooden disc background
+    // Warm carved washi-ivory wooden disc background (Sanzo Wada Sulpher Yellow -> Ivory Buff -> Isabella)
     const bgGrad = ctx.createRadialGradient(cx - 16, cy - 18, 14, cx, cy, size * 0.5);
-    bgGrad.addColorStop(0, "#fdf7e7");
-    bgGrad.addColorStop(0.68, "#f0e1be");
-    bgGrad.addColorStop(1, "#d9c296");
+    bgGrad.addColorStop(0, WADA.sulpherYellow.hex);
+    bgGrad.addColorStop(0.68, WADA.ivoryBuff.hex);
+    bgGrad.addColorStop(1, WADA.isabellaColor.hex);
     ctx.fillStyle = bgGrad;
     ctx.beginPath();
     ctx.arc(cx, cy, size * 0.49, 0, Math.PI * 2);
     ctx.fill();
 
     // Subtle lathe-turned wood concentric micro-rings
-    ctx.strokeStyle = "rgba(138, 102, 56, 0.14)";
+    ctx.strokeStyle = wadaRgba(WADA.paleRawUmber, 0.16);
     ctx.lineWidth = 2;
     for (const r of [size * 0.43, size * 0.39]) {
       ctx.beginPath();
@@ -51,14 +52,16 @@ function createTokenFaceTexture(value: number): THREE.CanvasTexture {
     }
 
     // Crisp ornamental inner ring
-    ctx.strokeStyle = isHot ? "rgba(184, 41, 32, 0.32)" : "rgba(72, 48, 28, 0.24)";
+    ctx.strokeStyle = isHot
+      ? wadaRgba(WADA.carmineRed, 0.38)
+      : wadaRgba(WADA.vandykeBrown, 0.28);
     ctx.lineWidth = 4;
     ctx.beginPath();
     ctx.arc(cx, cy, size * 0.415, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Bold classic serif numeral
-    const inkColor = isHot ? "#b82920" : "#1f140b";
+    // Bold classic serif numeral (Carmine Red for 6/8, Sumi Black for others)
+    const inkColor = isHot ? WADA.carmineRed.hex : WADA.sumiBlack.hex;
     ctx.fillStyle = inkColor;
     ctx.font = `900 ${value >= 10 ? 114 : 128}px Georgia, "Palatino Linotype", "Times New Roman", serif`;
     ctx.textAlign = "center";
@@ -100,24 +103,24 @@ function createCompassDialTexture(): THREE.CanvasTexture {
     const cx = size * 0.5;
     const cy = size * 0.5;
 
-    // Deep maritime slate-brass cartographic dial
+    // Deep maritime Wada indigo-slate cartographic dial
     const bgGrad = ctx.createRadialGradient(cx, cy, 18, cx, cy, size * 0.5);
-    bgGrad.addColorStop(0, "#1c3c52");
-    bgGrad.addColorStop(0.65, "#112838");
-    bgGrad.addColorStop(1, "#0b1a26");
+    bgGrad.addColorStop(0, WADA.vandarPoelsBlue.hex);
+    bgGrad.addColorStop(0.65, WADA.darkTyrianBlue.hex);
+    bgGrad.addColorStop(1, WADA.deepIndigo.hex);
     ctx.fillStyle = bgGrad;
     ctx.beginPath();
     ctx.arc(cx, cy, size * 0.49, 0, Math.PI * 2);
     ctx.fill();
 
     // Engraved golden degree rings
-    ctx.strokeStyle = "rgba(218, 174, 88, 0.72)";
+    ctx.strokeStyle = wadaRgba(WADA.yellowOcher, 0.78);
     ctx.lineWidth = 4;
     ctx.beginPath();
     ctx.arc(cx, cy, size * 0.44, 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.strokeStyle = "rgba(218, 174, 88, 0.36)";
+    ctx.strokeStyle = wadaRgba(WADA.yellowOcher, 0.38);
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(cx, cy, size * 0.35, 0, Math.PI * 2);
@@ -130,7 +133,7 @@ function createCompassDialTexture(): THREE.CanvasTexture {
       const mid = i % 4 === 0;
       const rOuter = size * 0.44;
       const rInner = major ? size * 0.36 : mid ? size * 0.39 : size * 0.41;
-      ctx.strokeStyle = major ? "#f3cf7a" : "rgba(218, 174, 88, 0.55)";
+      ctx.strokeStyle = major ? WADA.naplesYellow.hex : wadaRgba(WADA.yellowOcher, 0.58);
       ctx.lineWidth = major ? 4 : mid ? 2.5 : 1.5;
       ctx.beginPath();
       ctx.moveTo(cx + Math.cos(a) * rInner, cy + Math.sin(a) * rInner);
@@ -143,10 +146,10 @@ function createCompassDialTexture(): THREE.CanvasTexture {
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     const cardinals: ReadonlyArray<readonly [string, number, number, string]> = [
-      ["N", cx, cy - size * 0.275, "#f8d47c"],
-      ["S", cx, cy + size * 0.275, "#d8ba7c"],
-      ["E", cx + size * 0.275, cy, "#d8ba7c"],
-      ["W", cx - size * 0.275, cy, "#d8ba7c"]
+      ["N", cx, cy - size * 0.275, WADA.naplesYellow.hex],
+      ["S", cx, cy + size * 0.275, WADA.ivoryBuff.hex],
+      ["E", cx + size * 0.275, cy, WADA.ivoryBuff.hex],
+      ["W", cx - size * 0.275, cy, WADA.ivoryBuff.hex]
     ];
     for (const [label, x, y, color] of cardinals) {
       ctx.fillStyle = color;
@@ -198,7 +201,7 @@ export class TokenAndFrameFactory {
 
     this.sideWoodMat = this.trackSharedMat(
       new THREE.MeshStandardMaterial({
-        color: 0xd4b684,
+        color: WADA.isabellaColor.num,
         roughness: 0.62,
         metalness: 0.04
       })
@@ -206,7 +209,7 @@ export class TokenAndFrameFactory {
 
     this.brassMat = this.trackSharedMat(
       new THREE.MeshStandardMaterial({
-        color: 0xcfa048,
+        color: WADA.yellowOcher.num,
         roughness: 0.30,
         metalness: 0.78
       })
@@ -265,8 +268,8 @@ export class TokenAndFrameFactory {
 
     // Individual highlight pulse ring (own material so only active rolled tokens glow!)
     const pulseMat = new THREE.MeshStandardMaterial({
-      color: 0xffd559,
-      emissive: 0xffae19,
+      color: WADA.naplesYellow.num,
+      emissive: WADA.orangeYellow.num,
       emissiveIntensity: 0.85,
       roughness: 0.25,
       metalness: 0.65,
@@ -333,21 +336,21 @@ export class TokenAndFrameFactory {
       ),
       walnut: this.trackSharedMat(
         new THREE.MeshStandardMaterial({
-          color: 0x54341d,
+          color: WADA.vandykeBrown.num,
           roughness: 0.6,
           metalness: 0.08
         })
       ),
       crimson: this.trackSharedMat(
         new THREE.MeshStandardMaterial({
-          color: 0xb82e24,
+          color: WADA.carmineRed.num,
           roughness: 0.34,
           metalness: 0.45
         })
       ),
       ivory: this.trackSharedMat(
         new THREE.MeshStandardMaterial({
-          color: 0xf4ead3,
+          color: WADA.sulpherYellow.num,
           roughness: 0.42,
           metalness: 0.12
         })

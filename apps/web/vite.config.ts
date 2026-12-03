@@ -100,7 +100,20 @@ export default defineConfig(({ mode }) => {
       }
     },
     build: {
-      outDir: isProfilingBuild ? "dist-profiling" : "dist"
+      outDir: isProfilingBuild ? "dist-profiling" : "dist",
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (id.includes("node_modules/three/")) {
+              return "three-vendor";
+            }
+            if (id.includes("node_modules/react")) {
+              return "react-vendor";
+            }
+            return undefined;
+          }
+        }
+      }
     },
     server: {
       host: "0.0.0.0",

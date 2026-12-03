@@ -44,6 +44,7 @@ import { createBiomeFactory } from "../terrain/BiomeFactory";
 import { TokenAndFrameFactory, type TokenHandle } from "../terrain/TokenAndFrame";
 import { OceanAndSky } from "./OceanAndSky";
 import { CameraRig } from "./CameraRig";
+import { WADA } from "../../theme/wadaPalette";
 import { DiceTray3D } from "./DiceTray3D";
 import { createPieceFactory } from "../models/PieceFactory";
 import { createWorldEntities } from "../models/WorldEntities";
@@ -1373,8 +1374,8 @@ export class SceneEngine {
 
     // Pulsing amber-crimson highlight ring when clickable as pirate move target
     const haloMat = new THREE.MeshStandardMaterial({
-      color: 0xffb84a,
-      emissive: 0xd94b1e,
+      color: WADA.yellowOrange.num,
+      emissive: WADA.carmineRed.num,
       emissiveIntensity: 0.9,
       roughness: 0.3,
       metalness: 0.5,
@@ -1552,8 +1553,18 @@ export class SceneEngine {
     if (highlights.vertexKind !== "none" && highlights.vertexIds.size > 0) {
       const ghostKind = highlights.vertexKind;
       const ringMat = new THREE.MeshStandardMaterial({
-        color: ghostKind === "fortress" ? 0xe04f32 : ghostKind === "wonder" ? 0xf2c852 : playerPalette.primary,
-        emissive: ghostKind === "fortress" ? 0x9c1e0c : ghostKind === "wonder" ? 0xa67414 : playerPalette.primary,
+        color:
+          ghostKind === "fortress"
+            ? WADA.eugeniaRedB.num
+            : ghostKind === "wonder"
+              ? WADA.yellowOcher.num
+              : playerPalette.primary,
+        emissive:
+          ghostKind === "fortress"
+            ? WADA.vandykeRed.num
+            : ghostKind === "wonder"
+              ? WADA.rawSienna.num
+              : playerPalette.primary,
         emissiveIntensity: 0.72,
         roughness: 0.3,
         metalness: 0.4,
@@ -1620,8 +1631,16 @@ export class SceneEngine {
             : "ship";
 
       const haloMat = new THREE.MeshStandardMaterial({
-        color: isMoveSource ? 0x57e2ff : isCoastal ? 0xf5cc58 : playerPalette.primary,
-        emissive: isMoveSource ? 0x1689a8 : isCoastal ? 0x996b12 : playerPalette.primary,
+        color: isMoveSource
+          ? WADA.calamineBlue.num
+          : isCoastal
+            ? WADA.yellowOcher.num
+            : playerPalette.primary,
+        emissive: isMoveSource
+          ? WADA.antwarpBlue.num
+          : isCoastal
+            ? WADA.rawSienna.num
+            : playerPalette.primary,
         emissiveIntensity: 0.78,
         roughness: 0.28,
         metalness: 0.45,
@@ -1705,8 +1724,8 @@ export class SceneEngine {
           const selGroup = new THREE.Group();
           selGroup.userData.engineOwned = true;
           const selMat = new THREE.MeshStandardMaterial({
-            color: 0xffe066,
-            emissive: 0xffaa1d,
+            color: WADA.naplesYellow.num,
+            emissive: WADA.orangeYellow.num,
             emissiveIntensity: 1.0,
             roughness: 0.25,
             metalness: 0.6,
@@ -1727,16 +1746,16 @@ export class SceneEngine {
     if (highlights.tileKind !== "none" && highlights.tileIds.size > 0) {
       const ringColor =
         highlights.tileKind === "robber"
-          ? 0xe84d35
+          ? WADA.scarlet.num
           : highlights.tileKind === "pirate"
-            ? 0x35c9d9
-            : 0xf0c248;
+            ? WADA.veniceGreen.num
+            : WADA.yellowOcher.num;
       const ringEmissive =
         highlights.tileKind === "robber"
-          ? 0x991c0d
+          ? WADA.vandykeRed.num
           : highlights.tileKind === "pirate"
-            ? 0x106a78
-            : 0x91630c;
+            ? WADA.vandarPoelsBlue.num
+            : WADA.rawSienna.num;
 
       const tileRingMat = new THREE.MeshStandardMaterial({
         color: ringColor,

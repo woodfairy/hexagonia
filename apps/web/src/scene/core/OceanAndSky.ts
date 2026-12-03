@@ -6,6 +6,7 @@ import {
   type QualityProfile,
   type WorldPoint2D
 } from "../artSpec";
+import { WADA } from "../../theme/wadaPalette";
 
 const MAX_LAND_CENTERS = 64;
 const OCEAN_EXTENT = 360;
@@ -323,8 +324,8 @@ export class OceanAndSky {
     this.root.name = "OceanAndSkyRoot";
     this.scene.add(this.root);
 
-    // Subtle warm-azure horizon fog matching sky horizon seamlessly
-    this.scene.fog = new THREE.FogExp2(0xd9e4eb, 0.0038);
+    // Subtle Wada sea-mist horizon fog matching sky dome transition seamlessly
+    this.scene.fog = new THREE.FogExp2(WADA.paleKingsBlue.num, 0.0036);
 
     // Rich physical environment reflections via PMREM + RoomEnvironment
     const pmrem = new THREE.PMREMGenerator(renderer);
@@ -335,8 +336,8 @@ export class OceanAndSky {
     roomEnv.dispose();
     pmrem.dispose();
 
-    // Warm golden Mediterranean sunlight key light
-    this.sunLight = new THREE.DirectionalLight(0xfff1d4, 2.45);
+    // Warm sunlit Wada Sulpher Yellow key light
+    this.sunLight = new THREE.DirectionalLight(WADA.sulpherYellow.num, 2.45);
     this.sunLight.castShadow = quality.shadowsEnabled;
     this.sunLight.shadow.mapSize.set(quality.shadowMapSize, quality.shadowMapSize);
     this.sunLight.shadow.bias = -0.00045;
@@ -345,16 +346,20 @@ export class OceanAndSky {
     this.root.add(this.sunLight);
     this.root.add(this.sunLight.target);
 
-    // Cool maritime sky-to-water bounce hemisphere light
-    this.hemiLight = new THREE.HemisphereLight(0x9bd2f5, 0x2b5d66, 0.96);
+    // Cool maritime sky-to-water bounce hemisphere light (Pale King's Blue / Dark Medici Blue)
+    this.hemiLight = new THREE.HemisphereLight(
+      WADA.paleKingsBlue.num,
+      WADA.darkMediciBlue.num,
+      0.98
+    );
     this.root.add(this.hemiLight);
 
-    // Warm opposite rim fill so miniature architecture & pines stay luminous on shaded faces
-    this.rimLight = new THREE.DirectionalLight(0xffdcb0, 0.56);
+    // Warm Naples Yellow opposite rim fill so architecture & pines stay luminous
+    this.rimLight = new THREE.DirectionalLight(WADA.naplesYellow.num, 0.56);
     this.rimLight.position.set(-22, 16, -20);
     this.root.add(this.rimLight);
 
-    // Custom GLSL Ocean plane
+    // Custom GLSL Ocean plane (Sanzo Wada Ukiyo-e Plates #182, #208, #343)
     this.oceanMaterial = new THREE.ShaderMaterial({
       vertexShader: OCEAN_VERTEX_SHADER,
       fragmentShader: OCEAN_FRAGMENT_SHADER,
@@ -365,14 +370,14 @@ export class OceanAndSky {
         uLandCount: this.uLandCount,
         uBoardRadius: this.uBoardRadius,
         uHexRadius: this.uHexRadius,
-        uDeepColor: { value: new THREE.Color(0x0a2f47) },
-        uMidColor: { value: new THREE.Color(0x145c80) },
-        uShoalColor: { value: new THREE.Color(0x2998aa) },
-        uFoamColor: { value: new THREE.Color(0xf4fbff) },
-        uSkyHorizonColor: { value: new THREE.Color(0xefe0cc) },
-        uSkyZenithColor: { value: new THREE.Color(0x3f88c5) },
-        uFogColor: { value: new THREE.Color(0xd9e4eb) },
-        uFogDensity: { value: 0.0038 }
+        uDeepColor: { value: new THREE.Color(WADA.darkTyrianBlue.num) },
+        uMidColor: { value: new THREE.Color(WADA.vandarPoelsBlue.num) },
+        uShoalColor: { value: new THREE.Color(WADA.greenBlue.num) },
+        uFoamColor: { value: new THREE.Color(WADA.nileBlue.num) },
+        uSkyHorizonColor: { value: new THREE.Color(WADA.sulpherYellow.num) },
+        uSkyZenithColor: { value: new THREE.Color(WADA.olympicBlue.num) },
+        uFogColor: { value: new THREE.Color(WADA.paleKingsBlue.num) },
+        uFogDensity: { value: 0.0036 }
       },
       depthWrite: true
     });
@@ -384,16 +389,16 @@ export class OceanAndSky {
     this.oceanMesh.renderOrder = 0;
     this.root.add(this.oceanMesh);
 
-    // Sunlit Sky Dome
+    // Sunlit Sky Dome (Sulpher Yellow horizon -> Pale King's Blue -> Olympic Blue zenith)
     this.skyMaterial = new THREE.ShaderMaterial({
       vertexShader: SKY_VERTEX_SHADER,
       fragmentShader: SKY_FRAGMENT_SHADER,
       uniforms: {
         uTime: this.uTime,
         uSunDir: this.uSunDir,
-        uHorizonColor: { value: new THREE.Color(0xf2dec6) },
-        uMidSkyColor: { value: new THREE.Color(0x88c2e8) },
-        uZenithColor: { value: new THREE.Color(0x2768ad) }
+        uHorizonColor: { value: new THREE.Color(WADA.sulpherYellow.num) },
+        uMidSkyColor: { value: new THREE.Color(WADA.paleKingsBlue.num) },
+        uZenithColor: { value: new THREE.Color(WADA.olympicBlue.num) }
       },
       side: THREE.BackSide,
       depthWrite: false
@@ -406,7 +411,7 @@ export class OceanAndSky {
     // Soft sculptural high-altitude drifting 3D clouds
     this.cloudGeometry = new THREE.IcosahedronGeometry(1, 1);
     this.cloudMaterial = new THREE.MeshStandardMaterial({
-      color: 0xfbf7f0,
+      color: WADA.white.num,
       roughness: 0.96,
       metalness: 0.0,
       transparent: true,

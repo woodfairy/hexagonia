@@ -1,4 +1,6 @@
-/* Hexagonia — Sunlit Archipelago Tabletop Design System (Greenfield) */
+/* Hexagonia — Official Sanzo Wada (Haishoku Sōkan) Corporate Identity Design System
+ * Single source of truth synced with apps/web/src/theme/wadaPalette.ts and docs/color-ci.md
+ */
 
 :root {
   /* Typography */
@@ -6,70 +8,105 @@
   --font-ui: "Avenir Next", "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
   --font-mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
 
-  /* Maritime & Tabletop Surfaces */
-  --ocean-abyss: #072234;
-  --ocean-deep: #0e3a54;
-  --ocean-mid: #165678;
-  --ocean-shoal: #28889e;
-  --ocean-foam: #d9f3f2;
+  /* Raw Sanzo Wada RGB Channels (for exact translucent glass, borders & glows) */
+  --wada-sumi-rgb: 17, 19, 20;            /* #111314 Black (#158) */
+  --wada-indigo-rgb: 5, 18, 48;           /* #051230 Deep Indigo (#131) */
+  --wada-tyrian-rgb: 18, 53, 78;          /* #12354e Dark Tyrian Blue (#129) */
+  --wada-slate-rgb: 52, 69, 76;           /* #34454c Slate Color (#157) */
+  --wada-medici-rgb: 84, 112, 118;        /* #547076 Dark Medici Blue (#124) */
+  --wada-vandyke-rgb: 75, 51, 23;         /* #4b3317 Vandyke Brown (#86) */
+  --wada-umber-rgb: 113, 80, 47;          /* #71502f Pale Raw Umber (#82) */
+  --wada-sulpher-rgb: 245, 236, 194;      /* #f5ecc2 Sulpher Yellow (#38) */
+  --wada-naples-rgb: 251, 230, 160;       /* #fbe6a0 Naples Yellow (#40) */
+  --wada-ivory-rgb: 235, 211, 162;        /* #ebd3a2 Ivory Buff (#41) */
+  --wada-ecru-rgb: 194, 174, 147;         /* #c2ae93 Ecru (#53) */
+  --wada-isabella-rgb: 197, 165, 110;     /* #c5a56e Isabella Color (#50) */
+  --wada-ocher-rgb: 226, 181, 64;         /* #e2b540 Yellow Ocher (#59) */
+  --wada-sienna-rgb: 187, 113, 37;        /* #bb7125 Raw Sienna (#13) */
+  --wada-carmine-rgb: 166, 44, 55;        /* #a62c37 Carmine Red (#28) */
+  --wada-vandyke-red-rgb: 130, 36, 31;    /* #82241f Vandyke Red (#33) */
+  --wada-eugenia-rgb: 218, 82, 93;        /* #da525d Eugenia Red | B (#12) */
+  --wada-green-rgb: 72, 155, 110;         /* #489b6e Green (#102) */
+  --wada-diamine-rgb: 26, 116, 68;        /* #1a7444 Diamine Green (#105) */
+  --wada-warning-rgb: 249, 157, 27;       /* #f99d1b Yellow Orange (#61) */
+  --wada-cerulian-rgb: 0, 147, 165;       /* #0093a5 Cerulian Blue (#117) */
+  --wada-nile-rgb: 188, 228, 229;         /* #bce4e5 Nile Blue (#110) */
+  --wada-turquoise-rgb: 181, 222, 204;    /* #b5decc Turquoise Green (#87) */
+  --wada-white-rgb: 255, 255, 255;        /* #ffffff White (#153) */
 
-  /* Carved Walnut Wood */
-  --wood-darkest: #1a120b;
-  --wood-dark: #281c12;
-  --wood-mid: #3c291a;
-  --wood-warm: #583c25;
-  --wood-grain: rgba(245, 212, 152, 0.08);
-  --wood-glass: rgba(31, 21, 13, 0.86);
-  --wood-glass-strong: rgba(24, 16, 10, 0.94);
+  /* Maritime Ukiyo-e Ocean (Plates #182, #208, #343) */
+  --ocean-abyss: #051230;                 /* Deep Indigo (#131) */
+  --ocean-deep: #12354e;                  /* Dark Tyrian Blue (#129) */
+  --ocean-mid: #064f6e;                   /* Vandar Poel's Blue (#128) */
+  --ocean-shoal: #099197;                 /* Green Blue (#119) */
+  --ocean-foam: #bce4e5;                  /* Nile Blue (#110) */
 
-  /* Sunlit Parchment */
-  --parchment-light: #fbf5e6;
-  --parchment-base: #f3e6cb;
-  --parchment-aged: #e4cfa7;
-  --parchment-edge: #c7aa77;
-  --ink-primary: #24180f;
-  --ink-secondary: #533c29;
-  --ink-muted: #7a6047;
+  /* Architectural Aizome Indigo & Sumi Lacquer Chrome (Plates #182, #245, #296) */
+  --wood-darkest: #051230;                /* Deep Indigo (#131) */
+  --wood-dark: #12354e;                   /* Dark Tyrian Blue (#129) */
+  --wood-mid: #34454c;                    /* Slate Color (#157) */
+  --wood-warm: #547076;                   /* Dark Medici Blue (#124) */
+  --wood-grain: rgba(var(--wada-sulpher-rgb), 0.08);
+  --wood-glass: rgba(var(--wada-tyrian-rgb), 0.89);
+  --wood-glass-strong: rgba(var(--wada-indigo-rgb), 0.94);
 
-  /* Burnished Brass & Gold */
-  --brass-bright: #f2c86b;
-  --brass-base: #d9a441;
-  --brass-deep: #9e6e20;
-  --brass-shadow: #5e3e0c;
-  --brass-glow: rgba(242, 200, 107, 0.38);
+  /* Sunlit Washi Parchment Surfaces (Plates #243, #296, #126) */
+  --parchment-light: #f5ecc2;             /* Sulpher Yellow (#38) */
+  --parchment-base: #ebd3a2;              /* Ivory Buff (#41) */
+  --parchment-aged: #c2ae93;              /* Ecru (#53) */
+  --parchment-edge: #c5a56e;              /* Isabella Color (#50) */
+  --ink-primary: #111314;                 /* Black (#158) — 15.67:1 on Sulpher Yellow */
+  --ink-secondary: #4b3317;               /* Vandyke Brown (#86) — 9.89:1 on Sulpher Yellow */
+  --ink-muted: #34454c;                   /* Slate Color (#157) — 6.84:1 on Ivory Buff */
 
-  /* Semantic Text on Dark Wood */
-  --text-light: #fcf5e8;
-  --text-warm: #e6d4b5;
-  --text-subtle: #b49b78;
+  /* Burnished Antique Brass & Gold Leaf (Plates #126, #182, #325) */
+  --brass-bright: #fbe6a0;                /* Naples Yellow (#40) */
+  --brass-base: #e2b540;                  /* Yellow Ocher (#59) */
+  --brass-deep: #bb7125;                  /* Raw Sienna (#13) */
+  --brass-shadow: #4b3317;                /* Vandyke Brown (#86) */
+  --brass-glow: rgba(var(--wada-ocher-rgb), 0.38);
 
-  /* Resource Natural Palette */
-  --res-lumber: #2e6b3e;
-  --res-lumber-light: #5ea36a;
-  --res-brick: #b54e2c;
-  --res-brick-light: #df7b54;
-  --res-wool: #73a845;
-  --res-wool-light: #a8d474;
-  --res-grain: #d6a124;
-  --res-grain-light: #f2cc63;
-  --res-ore: #586575;
-  --res-ore-light: #93a1b2;
-  --res-gold: #e6b432;
-  --res-cloth: #7e3f7a;
+  /* Semantic Text on Dark Aizome Lacquer */
+  --text-light: #f5ecc2;                  /* Sulpher Yellow (#38) — 15.55:1 on Deep Indigo */
+  --text-warm: #ebd3a2;                   /* Ivory Buff (#41) — 12.66:1 on Deep Indigo */
+  --text-subtle: #c2ae93;                 /* Ecru (#53) — 8.60:1 on Deep Indigo */
 
-  /* Player Crest Colors */
-  --player-red: #c93b2b;
-  --player-blue: #2368b0;
-  --player-white: #ebe5d5;
-  --player-orange: #df771f;
-  --player-green: #2b8a4b;
-  --player-purple: #7d47a8;
+  /* Resource Pigments (Sanzo Wada Botanical & Mineral Swatches) */
+  --res-lumber: #1a7444;                  /* Diamine Green (#105) */
+  --res-lumber-light: #437742;            /* Cossack Green (#106) */
+  --res-brick: #ae5224;                   /* Burnt Sienna (#19) */
+  --res-brick-light: #c27544;             /* Cinnamon Rufous (#66) */
+  --res-wool: #819238;                    /* Oil Green (#104) */
+  --res-wool-light: #afd472;              /* Yellow Green (#90) */
+  --res-grain: #e2b540;                   /* Yellow Ocher (#59) */
+  --res-grain-light: #fbe6a0;             /* Naples Yellow (#40) */
+  --res-ore: #34454c;                     /* Slate Color (#157) */
+  --res-ore-light: #97acc8;               /* Salvia Blue (#113) */
+  --res-gold: #fcb315;                    /* Orange Yellow (#60) */
+  --res-cloth: #4f4086;                   /* Violet (#149) */
 
-  /* Status Accents */
-  --status-success: #3e9d5b;
-  --status-warning: #e09928;
-  --status-danger: #c83f33;
-  --status-info: #2d8cb0;
+  /* Six Player Crests (High-Separation Sanzo Wada Swatches) */
+  --player-red: #cb2f43;                  /* Scarlet (#21) */
+  --player-blue: #006eb8;                 /* Blue (#121) */
+  --player-white: #f5ecc2;                /* Sulpher Yellow (#38) */
+  --player-orange: #f37420;               /* Orange (#63) */
+  --player-green: #489b6e;                /* Green (#102) */
+  --player-purple: #a36aa5;               /* Aconite Violet (#139) */
+
+  /* Status & Hanko Wax Seal Semantics (WCAG AA/AAA Verified) */
+  --status-success: #489b6e;              /* Green (#102) */
+  --status-success-ink: #1a7444;          /* Diamine Green (#105) — on Washi */
+  --status-success-light: #b5decc;        /* Turquoise Green (#87) — on Lacquer */
+  --status-warning: #f99d1b;              /* Yellow Orange (#61) */
+  --status-warning-ink: #bb7125;          /* Raw Sienna (#13) — on Washi */
+  --status-warning-light: #fbe6a0;        /* Naples Yellow (#40) — on Lacquer */
+  --status-danger: #a62c37;               /* Carmine Red (#28) */
+  --status-danger-bright: #da525d;        /* Eugenia Red | B (#12) */
+  --status-danger-ink: #82241f;           /* Vandyke Red (#33) — on Washi */
+  --status-danger-light: #fdd4bd;         /* Seashell Pink (#42) — on Lacquer */
+  --status-info: #0093a5;                 /* Cerulian Blue (#117) */
+  --status-info-ink: #064f6e;             /* Vandar Poel's Blue (#128) — on Washi */
+  --status-info-light: #bce4e5;           /* Nile Blue (#110) — on Lacquer */
 
   /* Radii */
   --radius-xs: 6px;
@@ -79,14 +116,14 @@
   --radius-xl: 28px;
   --radius-pill: 999px;
 
-  /* Elevations & Bevels */
-  --shadow-soft: 0 8px 24px rgba(10, 18, 26, 0.32);
-  --shadow-panel: 0 16px 40px rgba(7, 14, 22, 0.48), inset 0 1px 0 rgba(255, 236, 194, 0.16);
-  --shadow-parchment: 0 14px 36px rgba(15, 11, 7, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.65);
-  --shadow-card: 0 8px 18px rgba(10, 8, 5, 0.45);
-  --border-brass: 1.5px solid rgba(217, 164, 65, 0.52);
-  --border-brass-strong: 2px solid rgba(242, 200, 107, 0.85);
-  --border-parchment: 1.5px solid rgba(158, 110, 32, 0.45);
+  /* Elevations & Bevels (Deep Indigo & Sumi Shadows + Naples/Ocher Gold Rim) */
+  --shadow-soft: 0 8px 24px rgba(var(--wada-indigo-rgb), 0.36);
+  --shadow-panel: 0 16px 40px rgba(var(--wada-indigo-rgb), 0.56), inset 0 1px 0 rgba(var(--wada-naples-rgb), 0.18);
+  --shadow-parchment: 0 14px 36px rgba(var(--wada-indigo-rgb), 0.44), inset 0 1px 0 rgba(var(--wada-white-rgb), 0.65);
+  --shadow-card: 0 8px 18px rgba(var(--wada-sumi-rgb), 0.46);
+  --border-brass: 1.5px solid rgba(var(--wada-ocher-rgb), 0.54);
+  --border-brass-strong: 2px solid rgba(var(--wada-naples-rgb), 0.88);
+  --border-parchment: 1.5px solid rgba(var(--wada-sienna-rgb), 0.48);
 
   /* Motion */
   --ease-tactile: cubic-bezier(0.22, 1, 0.36, 1);

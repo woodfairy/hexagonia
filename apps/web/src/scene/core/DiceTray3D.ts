@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { WADA, wadaRgba } from "../../theme/wadaPalette";
 
 const DIE_SIZE = 0.88;
 const DIE_HALF = DIE_SIZE * 0.5;
@@ -68,22 +69,24 @@ function createDieFaceTexture(
   const ctx = canvas.getContext("2d");
 
   if (ctx) {
-    // Tactile warm ivory / carved bone face gradient
+    // Tactile Sanzo Wada washi-ivory & buff carved bone face gradient
     const grad = ctx.createRadialGradient(size * 0.42, size * 0.38, 12, size * 0.5, size * 0.5, size * 0.72);
     if (variant === "ivory") {
-      grad.addColorStop(0, "#fdf9ef");
-      grad.addColorStop(0.68, "#f3e7ce");
-      grad.addColorStop(1, "#dfd0b0");
+      grad.addColorStop(0, WADA.sulpherYellow.hex);
+      grad.addColorStop(0.68, WADA.ivoryBuff.hex);
+      grad.addColorStop(1, WADA.ecru.hex);
     } else {
-      grad.addColorStop(0, "#f9eed4");
-      grad.addColorStop(0.68, "#ebd6aa");
-      grad.addColorStop(1, "#d3b784");
+      grad.addColorStop(0, WADA.naplesYellow.hex);
+      grad.addColorStop(0.68, WADA.ivoryBuff.hex);
+      grad.addColorStop(1, WADA.isabellaColor.hex);
     }
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, size, size);
 
     // Subtle carved inlay border
-    ctx.strokeStyle = variant === "ivory" ? "rgba(130, 102, 62, 0.22)" : "rgba(122, 82, 40, 0.28)";
+    ctx.strokeStyle = variant === "ivory"
+      ? wadaRgba(WADA.paleRawUmber, 0.24)
+      : wadaRgba(WADA.rawSienna, 0.28);
     ctx.lineWidth = 5;
     ctx.beginPath();
     ctx.roundRect(18, 18, size - 36, size - 36, 28);
@@ -137,16 +140,16 @@ function createDieFaceTexture(
       ctx.arc(px + 2, py + 2.5, pipRadius + 1.5, 0, Math.PI * 2);
       ctx.fill();
 
-      // Recessed pip body
+      // Recessed pip body (Carmine Red for 1/6, Sumi Black for others)
       const pipGrad = ctx.createRadialGradient(px - 4, py - 4, 2, px, py, pipRadius);
       if (isCrimsonPip) {
-        pipGrad.addColorStop(0, "#d83c2e");
-        pipGrad.addColorStop(0.65, "#a82419");
-        pipGrad.addColorStop(1, "#6d140d");
+        pipGrad.addColorStop(0, WADA.scarlet.hex);
+        pipGrad.addColorStop(0.65, WADA.carmineRed.hex);
+        pipGrad.addColorStop(1, WADA.vandykeRed.hex);
       } else {
-        pipGrad.addColorStop(0, "#433123");
-        pipGrad.addColorStop(0.65, "#251a12");
-        pipGrad.addColorStop(1, "#120c08");
+        pipGrad.addColorStop(0, WADA.slateColor.hex);
+        pipGrad.addColorStop(0.65, WADA.deepIndigo.hex);
+        pipGrad.addColorStop(1, WADA.sumiBlack.hex);
       }
       ctx.fillStyle = pipGrad;
       ctx.beginPath();
@@ -171,20 +174,20 @@ function createFeltTexture(): THREE.CanvasTexture {
 
   if (ctx) {
     const grad = ctx.createRadialGradient(size * 0.5, size * 0.5, 16, size * 0.5, size * 0.5, size * 0.55);
-    grad.addColorStop(0, "#1f6858");
-    grad.addColorStop(0.75, "#164e42");
-    grad.addColorStop(1, "#0f372e");
+    grad.addColorStop(0, WADA.duskyGreen.hex);
+    grad.addColorStop(0.75, WADA.deepSlateGreen.hex);
+    grad.addColorStop(1, WADA.deepIndigo.hex);
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, size, size);
 
     // Subtle inlaid golden compass ring in center of baize
-    ctx.strokeStyle = "rgba(218, 177, 94, 0.22)";
+    ctx.strokeStyle = wadaRgba(WADA.yellowOcher, 0.24);
     ctx.lineWidth = 2.5;
     ctx.beginPath();
     ctx.arc(size * 0.5, size * 0.5, size * 0.34, 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.strokeStyle = "rgba(218, 177, 94, 0.14)";
+    ctx.strokeStyle = wadaRgba(WADA.yellowOcher, 0.16);
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.arc(size * 0.5, size * 0.5, size * 0.28, 0, Math.PI * 2);
@@ -290,15 +293,15 @@ export class DiceTray3D {
     this.trayCamera.position.set(0, 5.2, 4.1);
     this.trayCamera.lookAt(0, 0.25, 0.05);
 
-    // Warm tabletop studio lighting tailored for the dice inset
-    const keyLight = new THREE.DirectionalLight(0xfff2d8, 2.35);
+    // Warm Sanzo Wada studio lighting tailored for the dice inset
+    const keyLight = new THREE.DirectionalLight(WADA.sulpherYellow.num, 2.35);
     keyLight.position.set(3.5, 7.5, 4.2);
     this.trayScene.add(keyLight);
 
-    const fillLight = new THREE.HemisphereLight(0xbbe0f7, 0x3b2a1c, 1.15);
+    const fillLight = new THREE.HemisphereLight(WADA.paleKingsBlue.num, WADA.vandykeBrown.num, 1.15);
     this.trayScene.add(fillLight);
 
-    const rimLight = new THREE.DirectionalLight(0xffd28d, 0.85);
+    const rimLight = new THREE.DirectionalLight(WADA.naplesYellow.num, 0.85);
     rimLight.position.set(-4.2, 4.0, -3.5);
     this.trayScene.add(rimLight);
 
@@ -331,21 +334,21 @@ export class DiceTray3D {
   private buildOctagonalTray(): void {
     const walnutMat = this.trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0x5d3920,
+        color: WADA.paleRawUmber.num,
         roughness: 0.56,
         metalness: 0.08
       })
     );
     const darkWalnutMat = this.trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0x3c2313,
+        color: WADA.vandykeBrown.num,
         roughness: 0.68,
         metalness: 0.05
       })
     );
     const brassMat = this.trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0xd4a448,
+        color: WADA.yellowOcher.num,
         roughness: 0.28,
         metalness: 0.82
       })

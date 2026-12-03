@@ -117,7 +117,7 @@
     "seatEmpty": "Freier Platz",
     "seatJoin": "Platz wählen",
     "seatOccupied": "Besetzt",
-    "seatsTitle": "Mannschaft ({count}/6)",
+    "seatsTitle": "Mannschaft ({count}/{max})",
     "settingsTitle": "Szenario & Spielregeln",
     "rulesFamily": "Spielwelt",
     "familyBase": "Basisspiel",

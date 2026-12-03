@@ -21,6 +21,7 @@ import {
   type WorldEntitiesContract,
   type WorldPoint2D
 } from "../artSpec";
+import { WADA, wadaRgba } from "../../theme/wadaPalette";
 
 type WonderSite = Extract<BoardSiteView, { type: "wonder" }>;
 type ClothVillageSite = Extract<BoardSiteView, { type: "village" }>;
@@ -243,11 +244,11 @@ function createSkullSailTexture(): THREE.CanvasTexture | null {
     return null;
   }
 
-  // Charred obsidian sailcloth with subtle weathered seams
-  ctx.fillStyle = "#19181d";
+  // Charred Sumi sailcloth with subtle weathered seams
+  ctx.fillStyle = WADA.sumiBlack.hex;
   ctx.fillRect(0, 0, 256, 256);
 
-  ctx.strokeStyle = "rgba(255,255,255,0.06)";
+  ctx.strokeStyle = wadaRgba(WADA.white, 0.06);
   ctx.lineWidth = 2;
   for (let y = 20; y < 256; y += 30) {
     ctx.beginPath();
@@ -256,13 +257,13 @@ function createSkullSailTexture(): THREE.CanvasTexture | null {
     ctx.stroke();
   }
 
-  // Subtle crimson trim top/bottom
-  ctx.fillStyle = "#8a1c20";
+  // Subtle Vandyke Red trim top/bottom
+  ctx.fillStyle = WADA.vandykeRed.hex;
   ctx.fillRect(0, 8, 256, 10);
   ctx.fillRect(0, 238, 256, 10);
 
   // Crossbones behind skull
-  ctx.strokeStyle = "#f1e8d5";
+  ctx.strokeStyle = WADA.sulpherYellow.hex;
   ctx.lineWidth = 15;
   ctx.lineCap = "round";
   ctx.beginPath();
@@ -273,7 +274,7 @@ function createSkullSailTexture(): THREE.CanvasTexture | null {
   ctx.stroke();
 
   // Bone knobs at ends
-  ctx.fillStyle = "#f1e8d5";
+  ctx.fillStyle = WADA.sulpherYellow.hex;
   const knobs: Array<[number, number]> = [
     [54, 192],
     [62, 204],
@@ -291,7 +292,7 @@ function createSkullSailTexture(): THREE.CanvasTexture | null {
   }
 
   // Skull cranium
-  ctx.fillStyle = "#f5eedc";
+  ctx.fillStyle = WADA.sulpherYellow.hex;
   ctx.beginPath();
   ctx.arc(128, 106, 46, 0, Math.PI * 2);
   ctx.fill();
@@ -301,7 +302,7 @@ function createSkullSailTexture(): THREE.CanvasTexture | null {
   ctx.fill();
 
   // Hollow eye sockets
-  ctx.fillStyle = "#17161a";
+  ctx.fillStyle = WADA.sumiBlack.hex;
   ctx.beginPath();
   ctx.arc(110, 108, 12, 0, Math.PI * 2);
   ctx.arc(146, 108, 12, 0, Math.PI * 2);
@@ -316,7 +317,7 @@ function createSkullSailTexture(): THREE.CanvasTexture | null {
   ctx.fill();
 
   // Teeth divisions
-  ctx.strokeStyle = "#17161a";
+  ctx.strokeStyle = WADA.sumiBlack.hex;
   ctx.lineWidth = 4;
   for (let tx = 110; tx <= 146; tx += 12) {
     ctx.beginPath();
@@ -338,8 +339,8 @@ function drawPortGlyph(ctx: CanvasRenderingContext2D, portType: PortType): void 
 
   if (portType === "generic") {
     // Crisp maritime anchor
-    ctx.strokeStyle = "#2b2218";
-    ctx.fillStyle = "#2b2218";
+    ctx.strokeStyle = WADA.sumiBlack.hex;
+    ctx.fillStyle = WADA.sumiBlack.hex;
     ctx.lineWidth = 9;
     ctx.lineCap = "round";
     ctx.beginPath();
@@ -356,8 +357,8 @@ function drawPortGlyph(ctx: CanvasRenderingContext2D, portType: PortType): void 
     ctx.stroke();
   } else if (portType === "brick") {
     // Stacked terracotta bricks
-    ctx.fillStyle = "#a64022";
-    ctx.strokeStyle = "#f7ebd2";
+    ctx.fillStyle = WADA.burntSienna.hex;
+    ctx.strokeStyle = WADA.sulpherYellow.hex;
     ctx.lineWidth = 4;
     const bricks: Array<[number, number, number, number]> = [
       [-42, 4, 40, 22],
@@ -371,9 +372,9 @@ function drawPortGlyph(ctx: CanvasRenderingContext2D, portType: PortType): void 
   } else if (portType === "lumber") {
     // Twin evergreen pine trees
     const drawPine = (ox: number, scale: number) => {
-      ctx.fillStyle = "#5a3921";
+      ctx.fillStyle = WADA.vandykeBrown.hex;
       ctx.fillRect(ox - 5 * scale, 16 * scale, 10 * scale, 18 * scale);
-      ctx.fillStyle = "#1f5a2c";
+      ctx.fillStyle = WADA.diamineGreen.hex;
       ctx.beginPath();
       ctx.moveTo(ox, -42 * scale);
       ctx.lineTo(ox - 28 * scale, 2 * scale);
@@ -391,8 +392,8 @@ function drawPortGlyph(ctx: CanvasRenderingContext2D, portType: PortType): void 
     drawPine(18, 0.78);
   } else if (portType === "wool") {
     // Fluffy highland sheep silhouette
-    ctx.fillStyle = "#fff9ec";
-    ctx.strokeStyle = "#485936";
+    ctx.fillStyle = WADA.white.hex;
+    ctx.strokeStyle = WADA.oliveGreen.hex;
     ctx.lineWidth = 4;
     const puffs: Array<[number, number, number]> = [
       [-18, -2, 18],
@@ -406,7 +407,7 @@ function drawPortGlyph(ctx: CanvasRenderingContext2D, portType: PortType): void 
       ctx.arc(px, py, pr, 0, Math.PI * 2);
       ctx.fill();
     }
-    ctx.fillStyle = "#352e27";
+    ctx.fillStyle = WADA.sumiBlack.hex;
     ctx.beginPath();
     ctx.ellipse(-34, -4, 13, 10, -0.25, 0, Math.PI * 2);
     ctx.fill();
@@ -414,8 +415,8 @@ function drawPortGlyph(ctx: CanvasRenderingContext2D, portType: PortType): void 
     ctx.fillRect(14, 20, 7, 16);
   } else if (portType === "grain") {
     // Golden wheat sheaf
-    ctx.strokeStyle = "#916114";
-    ctx.fillStyle = "#e3a726";
+    ctx.strokeStyle = WADA.rawSienna.hex;
+    ctx.fillStyle = WADA.yellowOcher.hex;
     ctx.lineWidth = 6;
     for (const angle of [-0.34, 0, 0.34]) {
       ctx.save();
@@ -434,8 +435,8 @@ function drawPortGlyph(ctx: CanvasRenderingContext2D, portType: PortType): void 
     }
   } else {
     // Faceted mountain ore cluster
-    ctx.fillStyle = "#5c6a7a";
-    ctx.strokeStyle = "#dde5ee";
+    ctx.fillStyle = WADA.slateColor.hex;
+    ctx.strokeStyle = WADA.nileBlue.hex;
     ctx.lineWidth = 4;
     ctx.beginPath();
     ctx.moveTo(-42, 26);
@@ -445,7 +446,7 @@ function drawPortGlyph(ctx: CanvasRenderingContext2D, portType: PortType): void 
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = "#8797a8";
+    ctx.fillStyle = WADA.salviaBlue.hex;
     ctx.beginPath();
     ctx.moveTo(-6, 26);
     ctx.lineTo(22, -26);
@@ -473,8 +474,8 @@ function createPortEmblemTexture(portType: PortType): THREE.CanvasTexture | null
   const accentCss = hexToCss(PORT_ACCENT_COLORS[portType]);
   const ratioLabel = portType === "generic" ? "3:1" : "2:1";
 
-  // Warm nautical parchment disc
-  ctx.fillStyle = "#f7eed7";
+  // Warm nautical Washi parchment disc
+  ctx.fillStyle = WADA.sulpherYellow.hex;
   ctx.fillRect(0, 0, 256, 256);
 
   // Colored accent ring border
@@ -485,27 +486,27 @@ function createPortEmblemTexture(portType: PortType): THREE.CanvasTexture | null
 
   ctx.beginPath();
   ctx.arc(128, 128, 102, 0, Math.PI * 2);
-  ctx.fillStyle = "#f9f1de";
+  ctx.fillStyle = WADA.sulpherYellow.hex;
   ctx.fill();
 
-  // Inner brass hairline
+  // Inner Raw Sienna hairline
   ctx.beginPath();
   ctx.arc(128, 128, 95, 0, Math.PI * 2);
-  ctx.strokeStyle = "#b88732";
+  ctx.strokeStyle = WADA.rawSienna.hex;
   ctx.lineWidth = 4;
   ctx.stroke();
 
   drawPortGlyph(ctx, portType);
 
-  // Crisp ratio badge at bottom
-  ctx.fillStyle = "#261e16";
+  // Crisp ratio badge at bottom (Deep Indigo plaque + Yellow Ocher rim + Sulpher Yellow text)
+  ctx.fillStyle = WADA.deepIndigo.hex;
   traceRoundedRect(ctx, 66, 152, 124, 52, 14);
   ctx.fill();
-  ctx.strokeStyle = "#d9a944";
+  ctx.strokeStyle = WADA.yellowOcher.hex;
   ctx.lineWidth = 4;
   ctx.stroke();
 
-  ctx.fillStyle = "#fbf3df";
+  ctx.fillStyle = WADA.sulpherYellow.hex;
   ctx.font = "900 38px Georgia, serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
@@ -534,21 +535,21 @@ function createClothSignTexture(
     return null;
   }
 
-  // Rich parchment sign plate framed in royal violet & gold
-  ctx.fillStyle = "#f6ecd6";
+  // Rich washi parchment sign plate framed in Violet & Yellow Ocher
+  ctx.fillStyle = WADA.sulpherYellow.hex;
   ctx.fillRect(0, 0, 256, 256);
 
-  ctx.strokeStyle = "#6e338c";
+  ctx.strokeStyle = WADA.violet.hex;
   ctx.lineWidth = 18;
   ctx.strokeRect(9, 9, 238, 238);
 
-  ctx.strokeStyle = "#d8a642";
+  ctx.strokeStyle = WADA.yellowOcher.hex;
   ctx.lineWidth = 5;
   ctx.strokeRect(22, 22, 212, 212);
 
   // Number token display
   const isHot = numberToken === 6 || numberToken === 8;
-  ctx.fillStyle = isHot ? "#c53328" : "#241d17";
+  ctx.fillStyle = isHot ? WADA.carmineRed.hex : WADA.sumiBlack.hex;
   ctx.font = "900 108px Georgia, serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
@@ -564,15 +565,15 @@ function createClothSignTexture(
     ctx.beginPath();
     ctx.arc(px, 198, 11, 0, Math.PI * 2);
     if (i < filledPips) {
-      ctx.fillStyle = "#8a3fb0";
+      ctx.fillStyle = WADA.aconiteViolet.hex;
       ctx.fill();
-      ctx.strokeStyle = "#e6b84c";
+      ctx.strokeStyle = WADA.yellowOcher.hex;
       ctx.lineWidth = 3;
       ctx.stroke();
     } else {
-      ctx.fillStyle = "rgba(80,65,50,0.18)";
+      ctx.fillStyle = wadaRgba(WADA.slateColor, 0.18);
       ctx.fill();
-      ctx.strokeStyle = "rgba(80,65,50,0.45)";
+      ctx.strokeStyle = wadaRgba(WADA.slateColor, 0.45);
       ctx.lineWidth = 2;
       ctx.stroke();
     }
@@ -597,25 +598,25 @@ function createRewardMedallionTexture(points: 1 | 2): THREE.CanvasTexture | null
     return null;
   }
 
-  ctx.fillStyle = "#d9a438";
+  ctx.fillStyle = WADA.yellowOcher.hex;
   ctx.fillRect(0, 0, 256, 256);
 
   ctx.beginPath();
   ctx.arc(128, 128, 114, 0, Math.PI * 2);
-  ctx.fillStyle = "#f4d172";
+  ctx.fillStyle = WADA.naplesYellow.hex;
   ctx.fill();
-  ctx.strokeStyle = "#8b5c14";
+  ctx.strokeStyle = WADA.rawSienna.hex;
   ctx.lineWidth = 10;
   ctx.stroke();
 
   // Laurel arc motif
-  ctx.strokeStyle = "#3e7037";
+  ctx.strokeStyle = WADA.cossackGreen.hex;
   ctx.lineWidth = 12;
   ctx.beginPath();
   ctx.arc(128, 128, 86, Math.PI * 0.2, Math.PI * 0.8);
   ctx.stroke();
 
-  ctx.fillStyle = "#312009";
+  ctx.fillStyle = WADA.vandykeBrown.hex;
   ctx.font = "900 104px Georgia, serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
@@ -716,68 +717,68 @@ export function createWorldEntities(): WorldEntitiesContract {
     return tex;
   };
 
-  // Shared tactile miniature materials
+  // Shared tactile miniature materials (Sanzo Wada CI Palette)
   const marbleMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xeee6d5, roughness: 0.62, metalness: 0.05 })
+    new THREE.MeshStandardMaterial({ color: WADA.sulpherYellow.num, roughness: 0.62, metalness: 0.05 })
   );
   const warmStoneMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xd5c9b2, roughness: 0.85, metalness: 0.04 })
+    new THREE.MeshStandardMaterial({ color: WADA.ivoryBuff.num, roughness: 0.85, metalness: 0.04 })
   );
   const weatheredStoneMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x999183, roughness: 0.9, metalness: 0.05 })
+    new THREE.MeshStandardMaterial({ color: WADA.warmGray.num, roughness: 0.9, metalness: 0.05 })
   );
   const basaltMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x3b3d44, roughness: 0.88, metalness: 0.1 })
+    new THREE.MeshStandardMaterial({ color: WADA.slateColor.num, roughness: 0.88, metalness: 0.1 })
   );
   const mossyRockMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x395143, roughness: 0.92, metalness: 0.04 })
+    new THREE.MeshStandardMaterial({ color: WADA.blackishOlive.num, roughness: 0.92, metalness: 0.04 })
   );
   const terracottaMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xb95335, roughness: 0.72, metalness: 0.05 })
+    new THREE.MeshStandardMaterial({ color: WADA.burntSienna.num, roughness: 0.72, metalness: 0.05 })
   );
   const copperPatinaMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x4b998b, roughness: 0.44, metalness: 0.42 })
+    new THREE.MeshStandardMaterial({ color: WADA.benzolGreen.num, roughness: 0.44, metalness: 0.42 })
   );
   const timberMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x6a4427, roughness: 0.78, metalness: 0.04 })
+    new THREE.MeshStandardMaterial({ color: WADA.paleRawUmber.num, roughness: 0.78, metalness: 0.04 })
   );
   const darkTimberMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x3d2818, roughness: 0.8, metalness: 0.06 })
+    new THREE.MeshStandardMaterial({ color: WADA.vandykeBrown.num, roughness: 0.8, metalness: 0.06 })
   );
   const deckWoodMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xb38856, roughness: 0.82, metalness: 0.04 })
+    new THREE.MeshStandardMaterial({ color: WADA.isabellaColor.num, roughness: 0.82, metalness: 0.04 })
   );
   const thatchMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xc9a353, roughness: 0.94, metalness: 0.02 })
+    new THREE.MeshStandardMaterial({ color: WADA.khaki.num, roughness: 0.94, metalness: 0.02 })
   );
   const clayPlasterMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xe8d9bc, roughness: 0.88, metalness: 0.02 })
+    new THREE.MeshStandardMaterial({ color: WADA.ivoryBuff.num, roughness: 0.88, metalness: 0.02 })
   );
   const burlapMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xa6895e, roughness: 0.95, metalness: 0.01 })
+    new THREE.MeshStandardMaterial({ color: WADA.ecru.num, roughness: 0.95, metalness: 0.01 })
   );
   const cloakDarkMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x26262c, roughness: 0.9, metalness: 0.05 })
+    new THREE.MeshStandardMaterial({ color: WADA.deepIndigo.num, roughness: 0.9, metalness: 0.05 })
   );
   const cloakMidMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x38343d, roughness: 0.88, metalness: 0.05 })
+    new THREE.MeshStandardMaterial({ color: WADA.slateColor.num, roughness: 0.88, metalness: 0.05 })
   );
   const faceShadowMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x100f14, roughness: 0.98, metalness: 0.0 })
+    new THREE.MeshStandardMaterial({ color: WADA.sumiBlack.num, roughness: 0.98, metalness: 0.0 })
   );
   const ebonyHullMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x211d1f, roughness: 0.72, metalness: 0.14 })
+    new THREE.MeshStandardMaterial({ color: WADA.sumiBlack.num, roughness: 0.72, metalness: 0.14 })
   );
   const ironMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x2f333a, roughness: 0.46, metalness: 0.76 })
+    new THREE.MeshStandardMaterial({ color: WADA.slateColor.num, roughness: 0.46, metalness: 0.76 })
   );
   const brassMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xdca942, roughness: 0.28, metalness: 0.86 })
+    new THREE.MeshStandardMaterial({ color: WADA.yellowOcher.num, roughness: 0.28, metalness: 0.86 })
   );
   const goldGiltMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xf0c24b,
-      emissive: 0x5c3e08,
+      color: WADA.orangeYellow.num,
+      emissive: WADA.rawSienna.num,
       emissiveIntensity: 0.28,
       roughness: 0.24,
       metalness: 0.88
@@ -785,8 +786,8 @@ export function createWorldEntities(): WorldEntitiesContract {
   );
   const lanternGlowMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xffd578,
-      emissive: 0xff9e2c,
+      color: WADA.naplesYellow.num,
+      emissive: WADA.yellowOrange.num,
       emissiveIntensity: 1.65,
       roughness: 0.2,
       metalness: 0.05
@@ -794,7 +795,7 @@ export function createWorldEntities(): WorldEntitiesContract {
   );
   const crimsonClothMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xb62328,
+      color: WADA.carmineRed.num,
       roughness: 0.7,
       metalness: 0.04,
       side: THREE.DoubleSide
@@ -802,36 +803,36 @@ export function createWorldEntities(): WorldEntitiesContract {
   );
   const royalBlueRoofMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x2c5c96,
+      color: WADA.deepLyonsBlue.num,
       roughness: 0.56,
       metalness: 0.12
     })
   );
   const clothVioletMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x7a349e, roughness: 0.78, metalness: 0.06 })
+    new THREE.MeshStandardMaterial({ color: WADA.violet.num, roughness: 0.78, metalness: 0.06 })
   );
   const clothGoldMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xd9a136, roughness: 0.65, metalness: 0.22 })
+    new THREE.MeshStandardMaterial({ color: WADA.yellowOcher.num, roughness: 0.65, metalness: 0.22 })
   );
   const awningCreamMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xf4e8ce,
+      color: WADA.sulpherYellow.num,
       roughness: 0.86,
       side: THREE.DoubleSide
     })
   );
   const arcaneGlowMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x8be7ff,
-      emissive: 0x35a6cc,
+      color: WADA.nileBlue.num,
+      emissive: WADA.cerulianBlue.num,
       emissiveIntensity: 1.15,
       roughness: 0.24
     })
   );
   const foamRingMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xebf8fc,
-      emissive: 0x5fb8cf,
+      color: WADA.nileBlue.num,
+      emissive: WADA.veniceGreen.num,
       emissiveIntensity: 0.14,
       transparent: true,
       opacity: 0.68,
@@ -842,8 +843,8 @@ export function createWorldEntities(): WorldEntitiesContract {
   );
   const blockadeOuterMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xc22b24,
-      emissive: 0x851812,
+      color: WADA.carmineRed.num,
+      emissive: WADA.vandykeRed.num,
       emissiveIntensity: 0.72,
       transparent: true,
       opacity: 0.44,
@@ -854,8 +855,8 @@ export function createWorldEntities(): WorldEntitiesContract {
   );
   const blockadeInnerMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xeb9834,
-      emissive: 0xa65412,
+      color: WADA.yellowOrange.num,
+      emissive: WADA.rawSienna.num,
       emissiveIntensity: 0.62,
       transparent: true,
       opacity: 0.34,
@@ -866,7 +867,7 @@ export function createWorldEntities(): WorldEntitiesContract {
   );
   const lightBeamMat = trackMat(
     new THREE.MeshBasicMaterial({
-      color: 0xffe494,
+      color: WADA.naplesYellow.num,
       transparent: true,
       opacity: 0.14,
       depthWrite: false,
@@ -876,8 +877,8 @@ export function createWorldEntities(): WorldEntitiesContract {
   );
   const robberCursedRingMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xd64f2a,
-      emissive: 0xb33418,
+      color: WADA.burntSienna.num,
+      emissive: WADA.vandykeRed.num,
       emissiveIntensity: 0.95,
       transparent: true,
       opacity: 0.72,
@@ -888,8 +889,8 @@ export function createWorldEntities(): WorldEntitiesContract {
   );
   const beaconGlowRingMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xf7cf65,
-      emissive: 0xdba02c,
+      color: WADA.naplesYellow.num,
+      emissive: WADA.yellowOcher.num,
       emissiveIntensity: 0.7,
       transparent: true,
       opacity: 0.8,
@@ -905,7 +906,7 @@ export function createWorldEntities(): WorldEntitiesContract {
   }
   const pirateSailMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: skullSailTex ? 0xffffff : 0x1e1d22,
+      color: skullSailTex ? WADA.white.num : WADA.sumiBlack.num,
       ...(skullSailTex ? { map: skullSailTex } : {}),
       roughness: 0.82,
       metalness: 0.04,
@@ -1013,7 +1014,7 @@ export function createWorldEntities(): WorldEntitiesContract {
     }
     const mat = trackMat(
       new THREE.MeshStandardMaterial({
-        color: tex ? 0xffffff : 0xf0c24b,
+        color: tex ? WADA.white.num : WADA.yellowOcher.num,
         ...(tex ? { map: tex } : {}),
         roughness: 0.32,
         metalness: 0.45

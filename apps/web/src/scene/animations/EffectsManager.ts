@@ -20,6 +20,7 @@ import {
   type BoardOrigin,
   type EffectsManagerContract
 } from "../artSpec";
+import { WADA } from "../../theme/wadaPalette";
 
 interface DropInAnimation {
   object: THREE.Object3D;
@@ -180,7 +181,7 @@ export function createEffectsManager(scene: THREE.Scene): EffectsManagerContract
 
     const vesselGroup = new THREE.Group();
     const hullMat = new THREE.MeshStandardMaterial({
-      color: isWarship ? 0x3b2517 : 0x7d4e2a,
+      color: isWarship ? WADA.vandykeBrown.num : WADA.paleRawUmber.num,
       emissive: palette.emissive,
       emissiveIntensity: 0.35,
       transparent: true,
@@ -197,8 +198,8 @@ export function createEffectsManager(scene: THREE.Scene): EffectsManagerContract
       side: THREE.DoubleSide
     });
     const trimMat = new THREE.MeshStandardMaterial({
-      color: 0xe6bc58,
-      emissive: 0xb88424,
+      color: WADA.yellowOcher.num,
+      emissive: WADA.rawSienna.num,
       emissiveIntensity: 0.4,
       transparent: true,
       opacity: 0.88
@@ -283,7 +284,7 @@ export function createEffectsManager(scene: THREE.Scene): EffectsManagerContract
           wakeTimer = 0;
           spawnRippleRing(
             new THREE.Vector3(curPos.x, WATER_LEVEL_Y + 0.025, curPos.z),
-            0xdff7fc,
+            WADA.nileBlue.num,
             0.48,
             0.55,
             0.62
@@ -314,7 +315,7 @@ export function createEffectsManager(scene: THREE.Scene): EffectsManagerContract
       const a = (i / 10) * Math.PI * 2 + (i % 2) * 0.2;
       const r = 0.18 + (i % 3) * 0.16;
       const mat = new THREE.MeshStandardMaterial({
-        color: i % 3 === 0 ? 0xf7fbfe : 0xdde8ef,
+        color: i % 3 === 0 ? WADA.white.num : WADA.nileBlue.num,
         roughness: 0.92,
         transparent: true,
         opacity: 0.88,
@@ -350,7 +351,7 @@ export function createEffectsManager(scene: THREE.Scene): EffectsManagerContract
     const sparks: SparkParticle[] = [];
     for (let i = 0; i < 14; i += 1) {
       const mat = new THREE.MeshBasicMaterial({
-        color: i % 2 === 0 ? 0xffd966 : biomeColor,
+        color: i % 2 === 0 ? WADA.naplesYellow.num : biomeColor,
         transparent: true,
         opacity: 0.95,
         depthWrite: false
@@ -374,7 +375,7 @@ export function createEffectsManager(scene: THREE.Scene): EffectsManagerContract
     // Expanding golden discovery halo on the newly revealed hex
     spawnRippleRing(
       new THREE.Vector3(worldPos.x, LAND_SURFACE_Y + 0.06, worldPos.z),
-      0xf6ce60,
+      WADA.yellowOcher.num,
       1.55,
       0.9,
       0.8
@@ -501,13 +502,13 @@ export function createEffectsManager(scene: THREE.Scene): EffectsManagerContract
 
     // Instant fiery orange-gold muzzle flash core
     const flashMat = new THREE.MeshBasicMaterial({
-      color: 0xffb838,
+      color: WADA.orangeYellow.num,
       transparent: true,
       opacity: 1.0,
       depthWrite: false
     });
     const innerFireMat = new THREE.MeshBasicMaterial({
-      color: 0xff4e1a,
+      color: WADA.peachRed.num,
       transparent: true,
       opacity: 0.95,
       depthWrite: false
@@ -534,7 +535,7 @@ export function createEffectsManager(scene: THREE.Scene): EffectsManagerContract
     for (let i = 0; i < 8; i += 1) {
       const a = (i / 8) * Math.PI * 2 + 0.3;
       const mat = new THREE.MeshStandardMaterial({
-        color: i % 2 === 0 ? 0x5c5b60 : 0x87858a,
+        color: i % 2 === 0 ? WADA.slateColor.num : WADA.plumbeous.num,
         roughness: 0.95,
         transparent: true,
         opacity: 0.82,
@@ -567,7 +568,7 @@ export function createEffectsManager(scene: THREE.Scene): EffectsManagerContract
     for (let i = 0; i < 6; i += 1) {
       const a = (i / 6) * Math.PI * 2;
       const mat = new THREE.MeshBasicMaterial({
-        color: i % 2 === 0 ? 0xffd252 : 0xff6b24,
+        color: i % 2 === 0 ? WADA.orangeYellow.num : WADA.orange.num,
         transparent: true,
         opacity: 1.0,
         depthWrite: false
@@ -589,7 +590,7 @@ export function createEffectsManager(scene: THREE.Scene): EffectsManagerContract
 
     spawnRippleRing(
       new THREE.Vector3(worldPos.x, worldPos.y - 0.1, worldPos.z),
-      0xff6c28,
+      WADA.orange.num,
       1.15,
       0.52,
       0.85
@@ -648,10 +649,15 @@ export function createEffectsManager(scene: THREE.Scene): EffectsManagerContract
       spin: number;
     }
     const sparks: WonderSpark[] = [];
-    const sparkColors = [0xffde6a, 0xf7b936, 0xfff4c2, 0xffe07a] as const;
+    const sparkColors = [
+      WADA.naplesYellow.num,
+      WADA.yellowOcher.num,
+      WADA.sulpherYellow.num,
+      WADA.orangeYellow.num
+    ] as const;
 
     for (let i = 0; i < 22; i += 1) {
-      const color = sparkColors[i % sparkColors.length] ?? 0xffde6a;
+      const color = sparkColors[i % sparkColors.length] ?? WADA.naplesYellow.num;
       const mat = new THREE.MeshBasicMaterial({
         color,
         transparent: true,
@@ -677,14 +683,14 @@ export function createEffectsManager(scene: THREE.Scene): EffectsManagerContract
 
     // Two concentric celebratory rising golden rings
     const ringMatA = new THREE.MeshBasicMaterial({
-      color: 0xffd75e,
+      color: WADA.yellowOcher.num,
       transparent: true,
       opacity: 0.84,
       depthWrite: false,
       side: THREE.DoubleSide
     });
     const ringMatB = new THREE.MeshBasicMaterial({
-      color: 0xfff0b2,
+      color: WADA.naplesYellow.num,
       transparent: true,
       opacity: 0.72,
       depthWrite: false,
@@ -864,7 +870,7 @@ export function createEffectsManager(scene: THREE.Scene): EffectsManagerContract
         const isWater = anim.targetY <= SHIP_WATER_Y + 0.05;
         spawnRippleRing(
           worldPos,
-          isWater ? 0xdff6fb : 0xede0c2,
+          isWater ? WADA.nileBlue.num : WADA.ivoryBuff.num,
           isWater ? 0.62 : 0.44,
           0.42,
           0.65
