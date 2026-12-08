@@ -1,5 +1,4 @@
 {
-  "needs_review": false,
   "cache_paths": [
     "node_modules",
     "packages/shared/node_modules",
@@ -8,170 +7,624 @@
     "apps/web/node_modules",
     ".turbo"
   ],
-  "snapshot_exclude": [
-    "references/seafarers/rendered/**"
-  ],
   "fast_gate": [
     "typecheck"
   ],
+  "needs_review": false,
   "profiles": {
     "backend-typecheck": {
+      "commands": [
+        [
+          "corepack",
+          "pnpm",
+          "--filter",
+          "@hexagonia/shared",
+          "--filter",
+          "@hexagonia/rules",
+          "run",
+          "build"
+        ],
+        [
+          "corepack",
+          "pnpm",
+          "--filter",
+          "@hexagonia/shared",
+          "--filter",
+          "@hexagonia/rules",
+          "--filter",
+          "@hexagonia/server",
+          "run",
+          "typecheck"
+        ]
+      ],
+      "cost": "fast",
       "description": "Build and typecheck @hexagonia/shared, @hexagonia/rules, and @hexagonia/server.",
-      "cost": "fast",
-      "resources": ["cpu"],
-      "setup": [
-        ["corepack", "pnpm", "install", "--frozen-lockfile", "--prefer-offline"]
+      "inputs": [
+        "packages/shared/**",
+        "packages/rules/**",
+        "apps/server/**",
+        "package.json",
+        "pnpm-lock.yaml",
+        "pnpm-workspace.yaml",
+        "tsconfig*.json"
       ],
-      "commands": [
-        ["corepack", "pnpm", "--filter", "@hexagonia/shared", "--filter", "@hexagonia/rules", "run", "build"],
-        ["corepack", "pnpm", "--filter", "@hexagonia/shared", "--filter", "@hexagonia/rules", "--filter", "@hexagonia/server", "run", "typecheck"]
-      ]
-    },
-    "typecheck": {
-      "description": "Build shared/rules libs and typecheck entire workspace including web.",
-      "cost": "fast",
-      "resources": ["cpu"],
-      "setup": [
-        ["corepack", "pnpm", "install", "--frozen-lockfile", "--prefer-offline"]
+      "resources": [
+        "cpu"
       ],
-      "commands": [
-        ["corepack", "pnpm", "--filter", "@hexagonia/shared", "--filter", "@hexagonia/rules", "run", "build"],
-        ["corepack", "pnpm", "-r", "run", "typecheck"]
-      ]
-    },
-    "rules-test": {
-      "description": "Run @hexagonia/rules vitest suite (supports --filter).",
-      "cost": "fast",
-      "allow_filters": true,
-      "resources": ["cpu"],
       "setup": [
-        ["corepack", "pnpm", "install", "--frozen-lockfile", "--prefer-offline"],
-        ["corepack", "pnpm", "--filter", "@hexagonia/shared", "--filter", "@hexagonia/rules", "run", "build"]
-      ],
-      "commands": [
-        ["corepack", "pnpm", "--filter", "@hexagonia/rules", "exec", "vitest", "run"]
-      ]
-    },
-    "server-test": {
-      "description": "Run @hexagonia/server automated unit tests (supports --filter).",
-      "cost": "fast",
-      "allow_filters": true,
-      "resources": ["cpu"],
-      "setup": [
-        ["corepack", "pnpm", "install", "--frozen-lockfile", "--prefer-offline"],
-        ["corepack", "pnpm", "--filter", "@hexagonia/shared", "--filter", "@hexagonia/rules", "run", "build"]
-      ],
-      "commands": [
-        ["corepack", "pnpm", "--filter", "@hexagonia/server", "run", "test:unit"]
-      ]
-    },
-    "server-pg-integration": {
-      "description": "Run @hexagonia/server PostgreSQL 16 + HTTP + WebSocket integration tests (ephemeral PG16 container or DATABASE_URL).",
-      "cost": "normal",
-      "resources": ["cpu", "integration"],
-      "setup": [
-        ["corepack", "pnpm", "install", "--frozen-lockfile", "--prefer-offline"],
-        ["corepack", "pnpm", "--filter", "@hexagonia/shared", "--filter", "@hexagonia/rules", "run", "build"]
-      ],
-      "commands": [
-        ["corepack", "pnpm", "--filter", "@hexagonia/server", "run", "test:integration"]
-      ]
-    },
-    "web-test": {
-      "description": "Run @hexagonia/web vitest unit test suite (supports --filter).",
-      "cost": "fast",
-      "allow_filters": true,
-      "resources": ["cpu"],
-      "setup": [
-        ["corepack", "pnpm", "install", "--frozen-lockfile", "--prefer-offline"],
-        ["corepack", "pnpm", "--filter", "@hexagonia/shared", "run", "build"]
-      ],
-      "commands": [
-        ["corepack", "pnpm", "--filter", "@hexagonia/web", "exec", "vitest", "run"]
-      ]
-    },
-    "web-build": {
-      "description": "Build @hexagonia/web production and profiling bundles.",
-      "cost": "normal",
-      "resources": ["cpu"],
-      "setup": [
-        ["corepack", "pnpm", "install", "--frozen-lockfile", "--prefer-offline"],
-        ["corepack", "pnpm", "--filter", "@hexagonia/shared", "--filter", "@hexagonia/rules", "run", "build"]
-      ],
-      "commands": [
-        ["corepack", "pnpm", "--filter", "@hexagonia/web", "run", "build"],
-        ["corepack", "pnpm", "--filter", "@hexagonia/web", "run", "build:profiling"]
-      ]
-    },
-    "web-e2e": {
-      "description": "Run headless Chromium WebGL + UI end-to-end and multi-viewport visual verification across all Seafarers scenarios and Music Player.",
-      "cost": "slow",
-      "resources": ["cpu"],
-      "setup": [
-        ["corepack", "pnpm", "install", "--frozen-lockfile", "--prefer-offline"],
-        ["corepack", "pnpm", "--filter", "@hexagonia/shared", "--filter", "@hexagonia/rules", "run", "build"],
-        ["corepack", "pnpm", "--filter", "@hexagonia/web", "run", "build"]
-      ],
-      "commands": [
-        ["node", "apps/web/scripts/e2e-visual-verify.mjs"]
-      ]
-    },
-    "web-multiplayer-e2e": {
-      "description": "Run real 3-browser Chromium E2E against live Fastify server and PostgreSQL 16 (auth, room, trade, concurrent 7-discard, pirate/robber, server restart WS reconnect, match.unsubscribe).",
-      "cost": "slow",
-      "resources": ["cpu", "integration"],
-      "setup": [
-        ["corepack", "pnpm", "install", "--frozen-lockfile", "--prefer-offline"],
-        ["corepack", "pnpm", "-r", "run", "build"]
-      ],
-      "commands": [
-        ["node", "apps/web/scripts/e2e-multiplayer-verify.mjs"]
+        [
+          "ak",
+          "helper",
+          "node-setup",
+          "--pm",
+          "pnpm"
+        ]
       ]
     },
     "full": {
-      "description": "Full workspace build, typecheck, and test suite.",
-      "cost": "normal",
-      "resources": ["cpu"],
-      "setup": [
-        ["corepack", "pnpm", "install", "--frozen-lockfile", "--prefer-offline"]
-      ],
       "commands": [
-        ["corepack", "pnpm", "-r", "run", "build"],
-        ["corepack", "pnpm", "-r", "run", "typecheck"],
-        ["corepack", "pnpm", "--filter", "@hexagonia/rules", "exec", "vitest", "run"],
-        ["corepack", "pnpm", "--filter", "@hexagonia/server", "run", "test:unit"],
-        ["corepack", "pnpm", "--filter", "@hexagonia/web", "exec", "vitest", "run"]
+        [
+          "corepack",
+          "pnpm",
+          "-r",
+          "run",
+          "build"
+        ],
+        [
+          "corepack",
+          "pnpm",
+          "-r",
+          "run",
+          "typecheck"
+        ],
+        [
+          "corepack",
+          "pnpm",
+          "--filter",
+          "@hexagonia/rules",
+          "exec",
+          "vitest",
+          "run"
+        ],
+        [
+          "corepack",
+          "pnpm",
+          "--filter",
+          "@hexagonia/server",
+          "run",
+          "test:unit"
+        ],
+        [
+          "corepack",
+          "pnpm",
+          "--filter",
+          "@hexagonia/web",
+          "exec",
+          "vitest",
+          "run"
+        ]
+      ],
+      "cost": "slow",
+      "description": "Full workspace build, typecheck, and test suite.",
+      "resources": [
+        "cpu"
+      ],
+      "setup": [
+        [
+          "ak",
+          "helper",
+          "node-setup",
+          "--pm",
+          "pnpm"
+        ]
+      ]
+    },
+    "rules-test": {
+      "allow_filters": true,
+      "commands": [
+        [
+          "corepack",
+          "pnpm",
+          "--filter",
+          "@hexagonia/rules",
+          "exec",
+          "vitest",
+          "run"
+        ]
+      ],
+      "cost": "fast",
+      "description": "Run @hexagonia/rules vitest suite (supports --filter).",
+      "inputs": [
+        "packages/shared/**",
+        "packages/rules/**",
+        "package.json",
+        "pnpm-lock.yaml",
+        "pnpm-workspace.yaml",
+        "tsconfig*.json"
+      ],
+      "resources": [
+        "cpu"
+      ],
+      "setup": [
+        [
+          "ak",
+          "helper",
+          "node-setup",
+          "--pm",
+          "pnpm"
+        ],
+        [
+          "corepack",
+          "pnpm",
+          "--filter",
+          "@hexagonia/shared",
+          "--filter",
+          "@hexagonia/rules",
+          "run",
+          "build"
+        ]
+      ]
+    },
+    "rules-typecheck": {
+      "commands": [
+        [
+          "corepack",
+          "pnpm",
+          "--filter",
+          "@hexagonia/shared",
+          "run",
+          "build"
+        ],
+        [
+          "corepack",
+          "pnpm",
+          "--filter",
+          "@hexagonia/rules",
+          "run",
+          "typecheck"
+        ]
+      ],
+      "cost": "fast",
+      "description": "Build @hexagonia/shared and typecheck @hexagonia/rules.",
+      "inputs": [
+        "packages/shared/**",
+        "packages/rules/**",
+        "package.json",
+        "pnpm-lock.yaml",
+        "pnpm-workspace.yaml",
+        "tsconfig*.json"
+      ],
+      "resources": [
+        "cpu"
+      ],
+      "setup": [
+        [
+          "ak",
+          "helper",
+          "node-setup",
+          "--pm",
+          "pnpm"
+        ]
+      ]
+    },
+    "server-pg-integration": {
+      "commands": [
+        [
+          "corepack",
+          "pnpm",
+          "--filter",
+          "@hexagonia/server",
+          "run",
+          "test:integration"
+        ]
+      ],
+      "cost": "slow",
+      "description": "Run @hexagonia/server PostgreSQL 16 + HTTP + WebSocket integration tests (ephemeral PG16 container or DATABASE_URL).",
+      "resources": [
+        "cpu",
+        "integration"
+      ],
+      "setup": [
+        [
+          "ak",
+          "helper",
+          "node-setup",
+          "--pm",
+          "pnpm"
+        ],
+        [
+          "corepack",
+          "pnpm",
+          "--filter",
+          "@hexagonia/shared",
+          "--filter",
+          "@hexagonia/rules",
+          "run",
+          "build"
+        ]
+      ]
+    },
+    "server-test": {
+      "allow_filters": true,
+      "commands": [
+        [
+          "corepack",
+          "pnpm",
+          "--filter",
+          "@hexagonia/server",
+          "run",
+          "test:unit"
+        ]
+      ],
+      "cost": "fast",
+      "description": "Run @hexagonia/server automated unit tests (supports --filter).",
+      "inputs": [
+        "packages/shared/**",
+        "packages/rules/**",
+        "apps/server/**",
+        "package.json",
+        "pnpm-lock.yaml",
+        "pnpm-workspace.yaml",
+        "tsconfig*.json"
+      ],
+      "resources": [
+        "cpu"
+      ],
+      "setup": [
+        [
+          "ak",
+          "helper",
+          "node-setup",
+          "--pm",
+          "pnpm"
+        ],
+        [
+          "corepack",
+          "pnpm",
+          "--filter",
+          "@hexagonia/shared",
+          "--filter",
+          "@hexagonia/rules",
+          "run",
+          "build"
+        ]
+      ]
+    },
+    "typecheck": {
+      "commands": [
+        [
+          "corepack",
+          "pnpm",
+          "--filter",
+          "@hexagonia/shared",
+          "--filter",
+          "@hexagonia/rules",
+          "run",
+          "build"
+        ],
+        [
+          "corepack",
+          "pnpm",
+          "-r",
+          "run",
+          "typecheck"
+        ]
+      ],
+      "cost": "fast",
+      "description": "Build shared/rules libs and typecheck entire workspace including web.",
+      "inputs": [
+        "packages/**",
+        "apps/**",
+        "package.json",
+        "pnpm-lock.yaml",
+        "pnpm-workspace.yaml",
+        "tsconfig*.json"
+      ],
+      "resources": [
+        "cpu"
+      ],
+      "setup": [
+        [
+          "ak",
+          "helper",
+          "node-setup",
+          "--pm",
+          "pnpm"
+        ]
+      ]
+    },
+    "web-build": {
+      "commands": [
+        [
+          "corepack",
+          "pnpm",
+          "--filter",
+          "@hexagonia/web",
+          "run",
+          "build"
+        ],
+        [
+          "corepack",
+          "pnpm",
+          "--filter",
+          "@hexagonia/web",
+          "run",
+          "build:profiling"
+        ]
+      ],
+      "cost": "normal",
+      "description": "Build @hexagonia/web production and profiling bundles.",
+      "inputs": [
+        "packages/shared/**",
+        "packages/rules/**",
+        "apps/web/**",
+        "assets/**",
+        "package.json",
+        "pnpm-lock.yaml",
+        "pnpm-workspace.yaml",
+        "tsconfig*.json"
+      ],
+      "resources": [
+        "cpu"
+      ],
+      "setup": [
+        [
+          "ak",
+          "helper",
+          "node-setup",
+          "--pm",
+          "pnpm"
+        ],
+        [
+          "corepack",
+          "pnpm",
+          "--filter",
+          "@hexagonia/shared",
+          "--filter",
+          "@hexagonia/rules",
+          "run",
+          "build"
+        ]
+      ]
+    },
+    "web-e2e": {
+      "commands": [
+        [
+          "node",
+          "apps/web/scripts/e2e-visual-verify.mjs"
+        ]
+      ],
+      "cost": "slow",
+      "description": "Run headless Chromium WebGL + UI end-to-end and multi-viewport visual verification across all Seafarers scenarios and Music Player.",
+      "resources": [
+        "cpu"
+      ],
+      "setup": [
+        [
+          "ak",
+          "helper",
+          "node-setup",
+          "--pm",
+          "pnpm"
+        ],
+        [
+          "corepack",
+          "pnpm",
+          "--filter",
+          "@hexagonia/shared",
+          "--filter",
+          "@hexagonia/rules",
+          "run",
+          "build"
+        ],
+        [
+          "corepack",
+          "pnpm",
+          "--filter",
+          "@hexagonia/web",
+          "run",
+          "build"
+        ]
+      ]
+    },
+    "web-multiplayer-e2e": {
+      "commands": [
+        [
+          "node",
+          "apps/web/scripts/e2e-multiplayer-verify.mjs"
+        ]
+      ],
+      "cost": "slow",
+      "description": "Run real 3-browser Chromium E2E against live Fastify server and PostgreSQL 16 (auth, room, trade, concurrent 7-discard, pirate/robber, server restart WS reconnect, match.unsubscribe).",
+      "resources": [
+        "cpu",
+        "integration"
+      ],
+      "setup": [
+        [
+          "ak",
+          "helper",
+          "node-setup",
+          "--pm",
+          "pnpm"
+        ],
+        [
+          "corepack",
+          "pnpm",
+          "-r",
+          "run",
+          "build"
+        ]
+      ]
+    },
+    "web-test": {
+      "allow_filters": true,
+      "commands": [
+        [
+          "corepack",
+          "pnpm",
+          "--filter",
+          "@hexagonia/web",
+          "exec",
+          "vitest",
+          "run"
+        ]
+      ],
+      "cost": "fast",
+      "description": "Run @hexagonia/web vitest unit test suite (supports --filter).",
+      "inputs": [
+        "packages/shared/**",
+        "packages/rules/**",
+        "apps/web/**",
+        "assets/**",
+        "package.json",
+        "pnpm-lock.yaml",
+        "pnpm-workspace.yaml",
+        "tsconfig*.json"
+      ],
+      "resources": [
+        "cpu"
+      ],
+      "setup": [
+        [
+          "ak",
+          "helper",
+          "node-setup",
+          "--pm",
+          "pnpm"
+        ],
+        [
+          "corepack",
+          "pnpm",
+          "--filter",
+          "@hexagonia/shared",
+          "run",
+          "build"
+        ]
+      ]
+    },
+    "web-typecheck": {
+      "commands": [
+        [
+          "corepack",
+          "pnpm",
+          "--filter",
+          "@hexagonia/shared",
+          "--filter",
+          "@hexagonia/rules",
+          "run",
+          "build"
+        ],
+        [
+          "corepack",
+          "pnpm",
+          "--filter",
+          "@hexagonia/web",
+          "run",
+          "typecheck"
+        ]
+      ],
+      "cost": "fast",
+      "description": "Build shared/rules libs and typecheck @hexagonia/web.",
+      "inputs": [
+        "packages/shared/**",
+        "packages/rules/**",
+        "apps/web/**",
+        "assets/**",
+        "package.json",
+        "pnpm-lock.yaml",
+        "pnpm-workspace.yaml",
+        "tsconfig*.json"
+      ],
+      "resources": [
+        "cpu"
+      ],
+      "setup": [
+        [
+          "ak",
+          "helper",
+          "node-setup",
+          "--pm",
+          "pnpm"
+        ]
       ]
     }
   },
   "selection": {
-    "full": ["full"],
     "fallback": {
-      "fast": ["backend-typecheck"],
-      "targeted": ["backend-typecheck", "rules-test"],
-      "full": ["full"]
+      "fast": [
+        "backend-typecheck"
+      ],
+      "full": [
+        "full"
+      ],
+      "targeted": [
+        "backend-typecheck",
+        "rules-test"
+      ]
     },
+    "full": [
+      "full"
+    ],
     "rules": [
       {
-        "paths": ["packages/shared/**"],
-        "fast": ["backend-typecheck"],
-        "targeted": ["backend-typecheck", "rules-test", "server-test"]
+        "fast": [],
+        "paths": [
+          "*.md",
+          "docs/**"
+        ],
+        "targeted": []
       },
       {
-        "paths": ["packages/rules/**"],
-        "fast": ["rules-test"],
-        "targeted": ["backend-typecheck", "rules-test"]
+        "fast": [
+          "backend-typecheck"
+        ],
+        "paths": [
+          "packages/shared/**"
+        ],
+        "targeted": [
+          "rules-test",
+          "server-test"
+        ]
       },
       {
-        "paths": ["apps/server/**"],
-        "fast": ["backend-typecheck", "server-test"],
-        "targeted": ["backend-typecheck", "server-test"]
+        "fast": [
+          "rules-typecheck"
+        ],
+        "paths": [
+          "packages/rules/**"
+        ],
+        "targeted": [
+          "rules-test"
+        ]
       },
       {
-        "paths": ["apps/web/**", "assets/**"],
-        "fast": ["typecheck", "web-test"],
-        "targeted": ["typecheck", "web-test", "web-build"]
+        "fast": [
+          "backend-typecheck"
+        ],
+        "paths": [
+          "apps/server/**"
+        ],
+        "targeted": [
+          "server-test"
+        ]
+      },
+      {
+        "fast": [
+          "web-typecheck"
+        ],
+        "paths": [
+          "apps/web/**",
+          "assets/**"
+        ],
+        "targeted": [
+          "web-test",
+          "web-build"
+        ]
       }
     ]
-  }
+  },
+  "snapshot_exclude": [
+    "references/seafarers/rendered/**"
+  ]
 }
