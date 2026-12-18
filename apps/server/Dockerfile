@@ -19,22 +19,29 @@ FROM deps AS builder
 COPY full/ ./
 RUN pnpm build:server
 
-FROM node:22.23.4-bookworm-slim AS runner
+FROM base AS prod-deps
+COPY json/ ./
+RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
+    if [ -f pnpm-lock.yaml ]; then \
+      pnpm fetch --prod --frozen-lockfile && pnpm install --prod --offline --frozen-lockfile; \
+    else \
+      pnpm install --prod --no-frozen-lockfile; \
+    fi \
+    && mkdir -p /app/packages/shared/node_modules /app/packages/rules/node_modules
+
+FROM gcr.io/distroless/nodejs22-debian13:nonroot@sha256:985b7a195968208e02e7af9713e0941b395b71a0cc861f218991076a73a28533 AS runner
 ENV NODE_ENV="production"
-# The OS packages get their current security fixes on every build.
-RUN apt-get update \
-    && apt-get upgrade -y --no-install-recommends \
-    && rm -rf /var/lib/apt/lists/*
+ENV PATH="/nodejs/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 WORKDIR /app
-COPY --from=deps /app/node_modules ./node_modules
-COPY --from=deps /app/apps/server/node_modules ./apps/server/node_modules
-COPY --from=deps /app/packages/rules/node_modules ./packages/rules/node_modules
-COPY --from=deps /app/packages/shared/node_modules ./packages/shared/node_modules
-COPY --from=builder /app/apps/server/dist ./apps/server/dist
-COPY --from=builder /app/apps/server/package.json ./apps/server/package.json
-COPY --from=builder /app/packages/shared/dist ./packages/shared/dist
-COPY --from=builder /app/packages/shared/package.json ./packages/shared/package.json
-COPY --from=builder /app/packages/rules/dist ./packages/rules/dist
-COPY --from=builder /app/packages/rules/package.json ./packages/rules/package.json
+COPY --from=prod-deps --chown=65532:65532 /app/node_modules ./node_modules
+COPY --from=prod-deps --chown=65532:65532 /app/apps/server/node_modules ./apps/server/node_modules
+COPY --from=prod-deps --chown=65532:65532 /app/packages/rules/node_modules ./packages/rules/node_modules
+COPY --from=prod-deps --chown=65532:65532 /app/packages/shared/node_modules ./packages/shared/node_modules
+COPY --from=builder --chown=65532:65532 /app/apps/server/dist ./apps/server/dist
+COPY --from=builder --chown=65532:65532 /app/apps/server/package.json ./apps/server/package.json
+COPY --from=builder --chown=65532:65532 /app/packages/shared/dist ./packages/shared/dist
+COPY --from=builder --chown=65532:65532 /app/packages/shared/package.json ./packages/shared/package.json
+COPY --from=builder --chown=65532:65532 /app/packages/rules/dist ./packages/rules/dist
+COPY --from=builder --chown=65532:65532 /app/packages/rules/package.json ./packages/rules/package.json
 EXPOSE 3000
-CMD ["node", "apps/server/dist/index.js"]
+CMD ["apps/server/dist/index.js"]
