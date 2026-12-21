@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import http from "node:http";
+import type { AddressInfo } from "node:net";
 import { Writable } from "node:stream";
 import { describe, it } from "node:test";
 import { gunzipSync } from "node:zlib";
@@ -126,6 +127,7 @@ class MockSocket implements RealtimeSocket {
 class InMemoryDb implements RealtimeHubDatabase {
   readonly matches = new Map<string, GameState>();
   saveDelayMs = 15;
+  failNextSave = false;
 
   async getRoom(_roomId: string): Promise<RoomDetails | null> {
     return null;
@@ -146,6 +148,10 @@ class InMemoryDb implements RealtimeHubDatabase {
   ): Promise<void> {
     if (this.saveDelayMs > 0) {
       await new Promise((resolve) => setTimeout(resolve, this.saveDelayMs));
+    }
+    if (this.failNextSave) {
+      this.failNextSave = false;
+      throw new Error("Simulated unexpected database write failure");
     }
     this.matches.set(state.matchId, structuredClone(state));
   }
@@ -229,6 +235,30 @@ describe("Deep /api/health & /api/ready probes", () => {
     } finally {
       await mock.close();
     }
+  });
+
+  it("deduplicates concurrent /api/health probes via single-flight so slow/blackholed DBs do not pile up checks", async () => {
+    let checkCalls = 0;
+    const app = Fastify({ logger: false });
+    registerHealthRoutes(app, {
+      timeoutMs: 500,
+      checkDb: async () => {
+        checkCalls += 1;
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        return true;
+      }
+    });
+
+    const responses = await Promise.all(
+      Array.from({ length: 5 }, () => app.inject({ method: "GET", url: "/api/health" }))
+    );
+    for (const res of responses) {
+      assert.equal(res.statusCode, 200);
+      assert.deepEqual(res.json(), { ok: true, dbOk: true });
+    }
+    assert.equal(checkCalls, 1, "5 concurrent health probes must share a single in-flight DB check");
+
+    await app.close();
   });
 });
 
@@ -339,6 +369,108 @@ describe("Fastify OTel headers, CORS exposure, and Pino trace correlation", () =
       const activePoints = (active.sum as { dataPoints: Array<{ asInt: string }> }).dataPoints;
       for (const dp of activePoints) {
         assert.equal(dp.asInt, "0", "active_requests must return to 0");
+      }
+    } finally {
+      await mock.close();
+    }
+  });
+
+  it("preserves AsyncLocalStorage trace context across real TCP POST JSON body parsing for Pino logs and downstream DB spans", async () => {
+    const mock = await startMockOtlpServer();
+    try {
+      const otel = initOtel({
+        endpoint: mock.endpoint,
+        serviceName: "hexagonia-post-als-test",
+        traceFlushIntervalMs: 0,
+        metricFlushIntervalMs: 0
+      });
+
+      const logs = createLogCollector();
+      const app = Fastify({
+        logger: {
+          ...createFastifyLoggerOptions(),
+          stream: logs.stream
+        }
+      });
+
+      await app.register(pwnhubOtelFastifyPlugin, {
+        otel,
+        trustInboundTraceparent: false
+      });
+
+      const fakePool: PgPoolLike = {
+        totalCount: 1,
+        idleCount: 1,
+        waitingCount: 0,
+        async query() {
+          return { rows: [{ ok: 1 }] };
+        },
+        async connect() {
+          return { query: async () => ({ rows: [] }), release() {} };
+        }
+      };
+      const poolHandle = instrumentPgPool(fakePool, { poolName: "hexagonia", otel });
+
+      app.post("/api/post-als", async (request) => {
+        const body = request.body as { seq?: number };
+        request.log.info({ event: "post_handler_log", seq: body.seq }, "handling JSON POST");
+        await fakePool.query("INSERT INTO rooms (id) VALUES ($1)", [body.seq]);
+        return { ok: true, seq: body.seq };
+      });
+
+      await app.listen({ host: "127.0.0.1", port: 0 });
+      const { port } = app.server.address() as AddressInfo;
+
+      try {
+        const traceIds: string[] = [];
+        for (const seq of [1, 2]) {
+          const res = await fetch(`http://127.0.0.1:${port}/api/post-als`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ seq, padding: "a".repeat(4096) })
+          });
+          assert.equal(res.status, 200);
+          const xTraceId = res.headers.get("x-trace-id") ?? "";
+          assert.match(xTraceId, /^[0-9a-f]{32}$/);
+          traceIds.push(xTraceId);
+        }
+
+        assert.notEqual(
+          traceIds[0],
+          traceIds[1],
+          "Keep-alive POST requests must not bleed ALS trace context across requests"
+        );
+
+        await app.close();
+        await otel.shutdown();
+        poolHandle.dispose();
+
+        const spans = extractSpans(mock.received);
+        for (const [idx, seq] of [1, 2].entries()) {
+          const expectedTraceId = traceIds[idx]!;
+          const handlerLog = logs.lines.find(
+            (line) => line.event === "post_handler_log" && line.seq === seq
+          );
+          assert.ok(handlerLog, `Expected Pino JSON log for POST seq=${seq}`);
+          assert.equal(
+            handlerLog.trace_id,
+            expectedTraceId,
+            `Pino log inside POST handler seq=${seq} must carry request trace_id`
+          );
+          assert.match(String(handlerLog.span_id ?? ""), /^[0-9a-f]{16}$/);
+
+          const dbSpan = spans.find(
+            (s) => s.name === "pg.INSERT" && s.traceId === expectedTraceId
+          );
+          assert.ok(dbSpan, `Expected pg.INSERT span correlated to POST trace_id seq=${seq}`);
+          assert.equal(
+            dbSpan.parentSpanId,
+            handlerLog.span_id,
+            `pg.INSERT span must be parented by POST request span seq=${seq}`
+          );
+        }
+      } finally {
+        await app.close().catch(() => undefined);
       }
     } finally {
       await mock.close();
@@ -475,6 +607,138 @@ describe("pg.Pool OTel instrumentation", () => {
       await mock.close();
     }
   });
+
+  it("records exactly 1 span and 1 histogram sample per pool.query() when Pool.query delegates to connect() -> client.query() like pg-pool, and logs pool errors", async () => {
+    const mock = await startMockOtlpServer();
+    try {
+      const otel = initOtel({
+        endpoint: mock.endpoint,
+        serviceName: "hexagonia-pg-dedup-test",
+        traceFlushIntervalMs: 0,
+        metricFlushIntervalMs: 0
+      });
+
+      const emitter = new EventEmitter();
+      const warnings: Array<{ obj: Record<string, unknown>; msg?: string }> = [];
+      let rawClientQueries = 0;
+      const pooledClient = {
+        query(sql: unknown, valuesOrCb?: unknown, maybeCb?: unknown) {
+          rawClientQueries += 1;
+          const cb =
+            typeof valuesOrCb === "function"
+              ? (valuesOrCb as (err: unknown, res: unknown) => void)
+              : typeof maybeCb === "function"
+                ? (maybeCb as (err: unknown, res: unknown) => void)
+                : null;
+          const res = { rows: [{ sql }] };
+          if (cb) {
+            setImmediate(() => cb(null, res));
+            return;
+          }
+          return Promise.resolve(res);
+        },
+        release() {
+          emitter.emit("release", undefined, pooledClient);
+        }
+      };
+
+      // Mimic pg-pool 3.x: Pool.prototype.query calls this.connect(cb) -> client.query(..., cb)
+      // including asynchronous connect callbacks (e.g. queued waiters in _pendingQueue).
+      const pgPoolFaithful: PgPoolLike = {
+        totalCount: 1,
+        idleCount: 1,
+        waitingCount: 0,
+        on: (ev, fn) => emitter.on(ev, fn),
+        off: (ev, fn) => emitter.off(ev, fn),
+        connect(cb?: (err: unknown, client: typeof pooledClient, done: () => void) => void) {
+          if (typeof cb === "function") {
+            setTimeout(() => cb(null, pooledClient, () => pooledClient.release()), 5);
+            return;
+          }
+          return new Promise<typeof pooledClient>((resolve) => {
+            setTimeout(() => resolve(pooledClient), 5);
+          });
+        },
+        query(this: PgPoolLike, text: unknown, values?: unknown) {
+          return new Promise((resolve, reject) => {
+            this.connect((err: unknown, client: typeof pooledClient) => {
+              if (err) {
+                reject(err);
+                return;
+              }
+              client.query(text, values, (qErr: unknown, res: unknown) => {
+                client.release();
+                if (qErr) reject(qErr);
+                else resolve(res);
+              });
+            });
+          });
+        }
+      };
+
+      const handle = instrumentPgPool(pgPoolFaithful, {
+        poolName: "hexagonia",
+        otel,
+        logger: {
+          warn(obj, msg) {
+            warnings.push({ obj, ...(msg !== undefined ? { msg } : {}) });
+          }
+        }
+      });
+
+      await otel.withSpan("pg.dedup.parent", async () => {
+        // 1) pool.query() on a fresh client -> must record exactly 1 span + 1 sample
+        await pgPoolFaithful.query("SELECT 1");
+
+        // 2) Direct pool.connect() -> client.query() wraps the pooled client -> 1 span + 1 sample
+        const directClient = (await pgPoolFaithful.connect()) as typeof pooledClient;
+        await directClient.query("UPDATE rooms SET status = 'open'");
+        directClient.release();
+
+        // 3) pool.query() reusing the ALREADY-WRAPPED pooled client -> must STILL record exactly 1 span + 1 sample!
+        await pgPoolFaithful.query("SELECT 2");
+      });
+
+      // Verify idle client pool errors emit a structured warning (never swallowed silently)
+      emitter.emit("error", Object.assign(new Error("terminating connection"), { code: "57P01" }));
+      assert.equal(warnings.length, 1);
+      assert.equal(warnings[0]?.obj.pool, "hexagonia");
+      assert.equal(warnings[0]?.obj.errorType, "57P01");
+
+      assert.equal(rawClientQueries, 3);
+
+      await otel.shutdown();
+      handle.dispose();
+
+      const spans = extractSpans(mock.received);
+      const selectSpans = spans.filter((s) => s.name === "pg.SELECT");
+      const updateSpans = spans.filter((s) => s.name === "pg.UPDATE");
+      assert.equal(selectSpans.length, 2, "2 pool.query(SELECT) calls must emit exactly 2 spans, not 4");
+      assert.equal(updateSpans.length, 1, "1 direct client.query(UPDATE) must emit exactly 1 span");
+
+      const metrics = extractMetrics(mock.received);
+      const opDur = metrics.find((m) => m.name === "db.client.operation.duration");
+      const durPoints = (
+        opDur?.histogram as {
+          dataPoints: Array<{
+            count: string;
+            attributes: Array<{ key: string; value: { stringValue?: string } }>;
+          }>;
+        }
+      ).dataPoints;
+
+      const selectDp = durPoints.find((dp) =>
+        dp.attributes.some((a) => a.key === "db.operation.name" && a.value.stringValue === "SELECT")
+      );
+      const updateDp = durPoints.find((dp) =>
+        dp.attributes.some((a) => a.key === "db.operation.name" && a.value.stringValue === "UPDATE")
+      );
+      assert.equal(selectDp?.count, "2", "2 pool.query(SELECT) calls must record exactly 2 histogram samples");
+      assert.equal(updateDp?.count, "1", "1 client.query(UPDATE) call must record exactly 1 histogram sample");
+    } finally {
+      await mock.close();
+    }
+  });
 });
 
 describe("RealtimeHub low-cardinality domain metrics", () => {
@@ -544,6 +808,20 @@ describe("RealtimeHub low-cardinality domain metrics", () => {
         })
       ]);
 
+      // Exercise expected domain rejection (non-member -> outcome=rejected, span status NOT ERROR)
+      await assert.rejects(() =>
+        hub.applyMatchAction("outsider-user", matchId, { type: "roll_dice" })
+      );
+
+      // Exercise unexpected internal DB failure (outcome=error, span status IS ERROR)
+      db.failNextSave = true;
+      await assert.rejects(() =>
+        hub.applyMatchAction("user-secret-1", matchId, {
+          type: "move_robber",
+          tileId: robberState.board.tiles.find((t) => !t.robber)!.id
+        })
+      );
+
       await otel.forceFlush();
 
       const metrics = extractMetrics(mock.received);
@@ -574,7 +852,53 @@ describe("RealtimeHub low-cardinality domain metrics", () => {
 
       const actionDur = metrics.find((m) => m.name === "hexagonia.match.action.duration");
       assert.ok(actionDur, "Expected hexagonia.match.action.duration histogram");
-      assert.ok(JSON.stringify(actionDur).includes("discard_resources"));
+      const actionPoints = (
+        actionDur.histogram as {
+          dataPoints: Array<{
+            count: string;
+            attributes: Array<{ key: string; value: { stringValue?: string } }>;
+          }>;
+        }
+      ).dataPoints;
+
+      const hasOutcome = (actionName: string, outcome: string) =>
+        actionPoints.some(
+          (dp) =>
+            dp.attributes.some((a) => a.key === "action" && a.value.stringValue === actionName) &&
+            dp.attributes.some((a) => a.key === "outcome" && a.value.stringValue === outcome)
+        );
+      assert.equal(hasOutcome("discard_resources", "ok"), true);
+      assert.equal(hasOutcome("roll_dice", "rejected"), true);
+      assert.equal(hasOutcome("move_robber", "error"), true);
+
+      const spans = extractSpans(mock.received);
+      const rejectedSpan = spans.find(
+        (s) =>
+          s.name === "hexagonia.match.action" &&
+          (s.attributes as Array<{ key: string; value: { stringValue?: string } }>).some(
+            (a) => a.key === "hexagonia.action.outcome" && a.value.stringValue === "rejected"
+          )
+      );
+      assert.ok(rejectedSpan, "Expected rejected domain action span");
+      assert.equal(
+        (rejectedSpan.status as { code?: number })?.code,
+        0,
+        "Expected domain rejection span must NOT be marked ERROR"
+      );
+
+      const errorSpan = spans.find(
+        (s) =>
+          s.name === "hexagonia.match.action" &&
+          (s.attributes as Array<{ key: string; value: { stringValue?: string } }>).some(
+            (a) => a.key === "hexagonia.action.type" && a.value.stringValue === "move_robber"
+          )
+      );
+      assert.ok(errorSpan, "Expected unexpected DB failure action span");
+      assert.equal(
+        (errorSpan.status as { code?: number })?.code,
+        2,
+        "Unexpected server exception span MUST be marked ERROR"
+      );
 
       hub.dispose();
       await otel.shutdown();

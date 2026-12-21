@@ -34,6 +34,7 @@ function installShutdownSignals(): void {
       } finally {
         await otel.shutdown().catch(() => undefined);
         clearTimeout(forceTimer);
+        process.exit(0);
       }
     })();
   };

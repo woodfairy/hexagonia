@@ -301,5 +301,8 @@ describe("apps/web/nginx.conf observability & proxy hygiene", () => {
     // Skips 2xx/3xx /healthz noise while keeping 4xx/5xx errors logged
     expect(conf).toContain('map "$status:$uri" $hexagonia_access_log');
     expect(conf).toContain("access_log /dev/stdout hexagonia_json if=$hexagonia_access_log;");
+
+    // Graceful 204 fallback for /_rum/ when host PORT edge is not in front of this container
+    expect(conf).toMatch(/location\s+\^~\s+\/_rum\/\s*\{\s*access_log\s+off;\s*return\s+204;\s*\}/);
   });
 });

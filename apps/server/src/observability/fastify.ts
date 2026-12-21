@@ -188,6 +188,37 @@ export async function pwnhubOtelFastifyPlugin(
     });
   });
 
+  // IncomingMessage body parsing (`data`/`end` events on POST/PUT) runs in the socket's async
+  // context and can drop the `onRequest` AsyncLocalStorage scope. Re-enter the request's trace
+  // context cleanly after parsing and around error handling without leaking across keep-alive
+  // requests.
+  fastify.addHook("preValidation", (request: FastifyRequest, _reply: FastifyReply, done) => {
+    const meta = (request as DecoratedRequest)[REQ_META];
+    if (meta) {
+      runWithContext(meta.span.context, () => done());
+      return;
+    }
+    done();
+  });
+
+  fastify.addHook("preHandler", (request: FastifyRequest, _reply: FastifyReply, done) => {
+    const meta = (request as DecoratedRequest)[REQ_META];
+    if (meta) {
+      runWithContext(meta.span.context, () => done());
+      return;
+    }
+    done();
+  });
+
+  fastify.addHook("onError", (request: FastifyRequest, _reply: FastifyReply, _error, done) => {
+    const meta = (request as DecoratedRequest)[REQ_META];
+    if (meta) {
+      runWithContext(meta.span.context, () => done());
+      return;
+    }
+    done();
+  });
+
   fastify.addHook("onSend", (request: FastifyRequest, reply: FastifyReply, payload, done) => {
     const meta = (request as DecoratedRequest)[REQ_META];
     if (meta) {
@@ -197,6 +228,8 @@ export async function pwnhubOtelFastifyPlugin(
       for (const [k, v] of Object.entries(headers)) {
         reply.header(k, v);
       }
+      runWithContext(meta.span.context, () => done(null, payload));
+      return;
     }
     done(null, payload);
   });

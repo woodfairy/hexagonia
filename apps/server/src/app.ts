@@ -211,8 +211,13 @@ export function createFastifyLoggerOptions(): NonNullable<
 
 export function registerHealthRoutes(app: FastifyInstance, options: HealthRouteOptions): void {
   const timeoutMs = Math.max(50, options.timeoutMs ?? 2000);
-  const handler = async (_request: FastifyRequest, reply: FastifyReply) => {
-    reply.header("Cache-Control", "no-store");
+  let inFlightCheck: Promise<boolean> | null = null;
+
+  const runBoundedCheck = (): Promise<boolean> => {
+    if (inFlightCheck) {
+      return inFlightCheck;
+    }
+
     let timer: ReturnType<typeof setTimeout> | undefined;
     const checkPromise = Promise.resolve()
       .then(() => options.checkDb())
@@ -223,15 +228,22 @@ export function registerHealthRoutes(app: FastifyInstance, options: HealthRouteO
       timer.unref?.();
     });
 
-    let dbOk = false;
-    try {
-      dbOk = await Promise.race([checkPromise, timeoutPromise]);
-    } finally {
+    const racePromise = Promise.race([checkPromise, timeoutPromise]).finally(() => {
       if (timer !== undefined) {
         clearTimeout(timer);
       }
-    }
+      if (inFlightCheck === racePromise) {
+        inFlightCheck = null;
+      }
+    });
 
+    inFlightCheck = racePromise;
+    return racePromise;
+  };
+
+  const handler = async (_request: FastifyRequest, reply: FastifyReply) => {
+    reply.header("Cache-Control", "no-store");
+    const dbOk = await runBoundedCheck();
     if (!dbOk) {
       return reply.code(503).send({ ok: false, dbOk: false });
     }
@@ -262,7 +274,7 @@ export async function createApp(
     trustInboundTraceparent: options.trustInboundTraceparent ?? false
   });
 
-  const db = new Database(config.DATABASE_URL, otel);
+  const db = new Database(config.DATABASE_URL, otel, app.log);
   await db.init();
   const cleanedUpRooms = await db.cleanupInactiveRooms();
   if (cleanedUpRooms > 0) {
@@ -320,7 +332,7 @@ export async function createApp(
 
   const healthTimeoutMs = options.healthCheckTimeoutMs ?? 2000;
   registerHealthRoutes(app, {
-    checkDb: options.healthCheck ?? (() => db.ping(healthTimeoutMs)),
+    checkDb: options.healthCheck ?? (() => db.ping()),
     timeoutMs: healthTimeoutMs
   });
 

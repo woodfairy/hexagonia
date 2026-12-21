@@ -1,8 +1,12 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { performance } from "node:perf_hooks";
 import { getOtel, type Attributes, type OtelInstance } from "./otel.js";
 
 const POOL_INSTRUMENTED = Symbol("pwnhub.otel.pg.pool");
 const CLIENT_INSTRUMENTED = Symbol("pwnhub.otel.pg.client");
+const SKIP_NEXT_CLIENT_QUERY = Symbol("pwnhub.otel.pg.skipNextClientQuery");
+
+const inPoolQueryStorage = new AsyncLocalStorage<boolean>();
 
 const KNOWN_SQL_OPERATIONS = new Set([
   "SELECT",
@@ -20,20 +24,28 @@ const KNOWN_SQL_OPERATIONS = new Set([
 
 export type PgPoolEvent = "connect" | "acquire" | "release" | "remove" | "error";
 
+export interface PgPoolLogger {
+  warn(obj: Record<string, unknown>, msg?: string): void;
+}
+
 export interface PgPoolLike {
   readonly totalCount: number;
   readonly idleCount: number;
   readonly waitingCount: number;
   query: (...args: any[]) => any;
   connect: (...args: any[]) => any;
-  on?: (event: PgPoolEvent, listener: () => void) => unknown;
-  off?: (event: PgPoolEvent, listener: () => void) => unknown;
-  removeListener?: (event: PgPoolEvent, listener: () => void) => unknown;
+  on?: (event: PgPoolEvent, listener: (arg0?: unknown, arg1?: unknown) => void) => unknown;
+  off?: (event: PgPoolEvent, listener: (arg0?: unknown, arg1?: unknown) => void) => unknown;
+  removeListener?: (
+    event: PgPoolEvent,
+    listener: (arg0?: unknown, arg1?: unknown) => void
+  ) => unknown;
 }
 
 export interface InstrumentPgPoolOptions {
   poolName?: string;
   otel?: OtelInstance | null;
+  logger?: PgPoolLogger;
 }
 
 export interface PgPoolInstrumentationHandle {
@@ -86,6 +98,9 @@ function isPromiseLike(value: unknown): value is Promise<unknown> {
  * - `db.client.connection.pending_requests`
  * - `db.client.operation.duration` (s) & `db.client.operation.errors`
  * - OTel CLIENT spans correlated with the active AsyncLocalStorage trace context.
+ *
+ * Guarantees exactly 1 span and 1 metric sample per query even when `pg-pool`'s `pool.query()`
+ * delegates internally to `this.connect()` -> `client.query()`.
  */
 export function instrumentPgPool(
   pool: PgPoolLike,
@@ -99,6 +114,7 @@ export function instrumentPgPool(
 
   const poolName = opts.poolName?.trim() || "default";
   const resolveOtel = (): OtelInstance | null => opts.otel ?? getOtel();
+  let poolQueryConnectDepth = 0;
 
   function collectMetrics(): void {
     const otel = resolveOtel();
@@ -129,11 +145,23 @@ export function instrumentPgPool(
   }
 
   function wrapQueryMethod(
-    target: { query: (...args: unknown[]) => unknown }
+    target: { query: (...args: unknown[]) => unknown },
+    isPoolLevel: boolean
   ): (...args: unknown[]) => unknown {
     const originalQuery = target.query.bind(target);
+    const targetObj = target as unknown as Record<symbol, unknown>;
 
     return function instrumentedQuery(...args: unknown[]): unknown {
+      if (!isPoolLevel) {
+        if (targetObj[SKIP_NEXT_CLIENT_QUERY] === true) {
+          targetObj[SKIP_NEXT_CLIENT_QUERY] = false;
+          return originalQuery(...args);
+        }
+        if (inPoolQueryStorage.getStore() === true) {
+          return originalQuery(...args);
+        }
+      }
+
       const otel = resolveOtel();
       const op = extractSqlOperation(args[0]);
       const start = performance.now();
@@ -165,6 +193,20 @@ export function instrumentPgPool(
         collectMetrics();
       };
 
+      const invokeOriginal = (callArgs: unknown[]): unknown => {
+        if (!isPoolLevel) {
+          return originalQuery(...callArgs);
+        }
+        return inPoolQueryStorage.run(true, () => {
+          poolQueryConnectDepth += 1;
+          try {
+            return originalQuery(...callArgs);
+          } finally {
+            poolQueryConnectDepth -= 1;
+          }
+        });
+      };
+
       const lastIdx = args.length - 1;
       const lastArg = lastIdx >= 0 ? args[lastIdx] : undefined;
       if (typeof lastArg === "function") {
@@ -172,10 +214,10 @@ export function instrumentPgPool(
         const wrappedArgs = [...args];
         wrappedArgs[lastIdx] = (err: unknown, res: unknown) => {
           finish(err ?? undefined);
-          cb(err, res);
+          inPoolQueryStorage.run(false, () => cb(err, res));
         };
         try {
-          return originalQuery(...wrappedArgs);
+          return invokeOriginal(wrappedArgs);
         } catch (err) {
           finish(err);
           throw err;
@@ -183,7 +225,7 @@ export function instrumentPgPool(
       }
 
       try {
-        const result = originalQuery(...args);
+        const result = invokeOriginal(args);
         if (isPromiseLike(result)) {
           return result.then(
             (res) => {
@@ -210,15 +252,35 @@ export function instrumentPgPool(
     const clientObj = client as Record<symbol, unknown> & {
       query: (...args: unknown[]) => unknown;
     };
+    clientObj[SKIP_NEXT_CLIENT_QUERY] = false;
     if (clientObj[CLIENT_INSTRUMENTED]) return;
     clientObj[CLIENT_INSTRUMENTED] = true;
-    clientObj.query = wrapQueryMethod(clientObj);
+    clientObj.query = wrapQueryMethod(clientObj, false);
   }
 
-  pool.query = wrapQueryMethod(pool);
+  function markClientForPoolQuery(client: unknown): void {
+    if (!client || typeof client !== "object") return;
+    (client as Record<symbol, unknown>)[SKIP_NEXT_CLIENT_QUERY] = true;
+  }
+
+  pool.query = wrapQueryMethod(pool, true);
 
   const originalConnect = pool.connect.bind(pool);
   pool.connect = function instrumentedConnect(...args: unknown[]): unknown {
+    // Capture synchronously whether this checkout was triggered by pool.query() so that even if
+    // pg-pool queues the connect callback in _pendingQueue and resumes on another ALS context,
+    // client.query() will not double-count the query already tracked by pool.query().
+    const isFromPoolQuery = poolQueryConnectDepth > 0 || inPoolQueryStorage.getStore() === true;
+
+    const handleCheckedOutClient = (client: unknown): void => {
+      if (!client) return;
+      if (isFromPoolQuery) {
+        markClientForPoolQuery(client);
+      } else {
+        wrapClient(client);
+      }
+    };
+
     const lastIdx = args.length - 1;
     const lastArg = lastIdx >= 0 ? args[lastIdx] : undefined;
     if (typeof lastArg === "function") {
@@ -226,7 +288,7 @@ export function instrumentPgPool(
       const wrappedArgs = [...args];
       wrappedArgs[lastIdx] = (err: unknown, client: unknown, release: unknown) => {
         if (!err && client) {
-          wrapClient(client);
+          handleCheckedOutClient(client);
         }
         collectMetrics();
         cb(err, client, release);
@@ -238,7 +300,7 @@ export function instrumentPgPool(
     if (isPromiseLike(result)) {
       return result.then(
         (client) => {
-          wrapClient(client);
+          handleCheckedOutClient(client);
           collectMetrics();
           return client;
         },
@@ -251,31 +313,66 @@ export function instrumentPgPool(
     return result;
   };
 
-  const poolEvents: readonly PgPoolEvent[] = ["connect", "acquire", "release", "remove", "error"];
-  const onPoolEvent = (): void => {
+  const lifecycleEvents: readonly PgPoolEvent[] = ["connect", "acquire", "remove"];
+  const onLifecycleEvent = (): void => {
     collectMetrics();
   };
-  for (const ev of poolEvents) {
-    pool.on?.(ev, onPoolEvent);
+  const onReleaseEvent = (_err?: unknown, client?: unknown): void => {
+    if (client && typeof client === "object") {
+      (client as Record<symbol, unknown>)[SKIP_NEXT_CLIENT_QUERY] = false;
+    }
+    collectMetrics();
+  };
+  const onErrorEvent = (err?: unknown): void => {
+    collectMetrics();
+    const errorType = classifyPgError(err);
+    if (opts.logger) {
+      opts.logger.warn(
+        { pool: poolName, errorType, err },
+        "idle postgresql pool client error"
+      );
+    } else {
+      console.warn(
+        JSON.stringify({
+          level: "warn",
+          msg: "idle postgresql pool client error",
+          pool: poolName,
+          errorType,
+          error: err instanceof Error ? err.message : String(err ?? "unknown")
+        })
+      );
+    }
+  };
+
+  for (const ev of lifecycleEvents) {
+    pool.on?.(ev, onLifecycleEvent);
   }
+  pool.on?.("release", onReleaseEvent);
+  pool.on?.("error", onErrorEvent);
 
   const unregisterCollector = resolveOtel()?.registerMetricCollector(collectMetrics) ?? null;
   collectMetrics();
 
   let disposed = false;
+  const detach = (ev: PgPoolEvent, fn: (arg0?: unknown, arg1?: unknown) => void): void => {
+    if (pool.off) {
+      pool.off(ev, fn);
+    } else {
+      pool.removeListener?.(ev, fn);
+    }
+  };
+
   const handle: PgPoolInstrumentationHandle = {
     collectMetrics,
     dispose() {
       if (disposed) return;
       disposed = true;
       unregisterCollector?.();
-      for (const ev of poolEvents) {
-        if (pool.off) {
-          pool.off(ev, onPoolEvent);
-        } else {
-          pool.removeListener?.(ev, onPoolEvent);
-        }
+      for (const ev of lifecycleEvents) {
+        detach(ev, onLifecycleEvent);
       }
+      detach("release", onReleaseEvent);
+      detach("error", onErrorEvent);
     }
   };
 

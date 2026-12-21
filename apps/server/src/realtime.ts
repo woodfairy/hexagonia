@@ -16,8 +16,8 @@ import type {
   ServerMessage
 } from "@hexagonia/shared";
 import { Database } from "./db.js";
-import { createErrorDescriptorError } from "./errorDescriptors.js";
-import { getOtel, type OtelInstance } from "./observability/otel.js";
+import { createErrorDescriptorError, getErrorDescriptor } from "./errorDescriptors.js";
+import { getOtel, runWithContext, type OtelInstance } from "./observability/otel.js";
 import type { RoomLifecycleService } from "./roomLifecycleService.js";
 
 const KNOWN_ACTION_TYPES: ReadonlySet<string> = new Set([
@@ -62,6 +62,20 @@ const KNOWN_ACTION_TYPES: ReadonlySet<string> = new Set([
 
 function normalizeActionType(rawType: unknown): string {
   return typeof rawType === "string" && KNOWN_ACTION_TYPES.has(rawType) ? rawType : "_OTHER";
+}
+
+function isExpectedDomainRejection(error: unknown): boolean {
+  const descriptor = getErrorDescriptor(error);
+  if (!descriptor) {
+    return false;
+  }
+  if (
+    typeof (error as { statusCode?: unknown }).statusCode === "number" &&
+    (error as { statusCode: number }).statusCode >= 500
+  ) {
+    return false;
+  }
+  return descriptor.errorCode !== "generic.internal";
 }
 
 export type RealtimeHubDatabase = Pick<
@@ -355,6 +369,12 @@ export class RealtimeHub {
     const otel = this.getOtelInstance();
     const safeAction = normalizeActionType(action?.type);
     const start = performance.now();
+    const span = otel?.startSpan("hexagonia.match.action", {
+      attributes: {
+        "hexagonia.action.type": safeAction
+      }
+    });
+
     const run = async (): Promise<void> => {
       await this.withMatchLock(matchId, async () => {
         const state = await this.getMatchState(matchId);
@@ -381,16 +401,8 @@ export class RealtimeHub {
     };
 
     try {
-      if (otel) {
-        await otel.withSpan(
-          "hexagonia.match.action",
-          {
-            attributes: {
-              "hexagonia.action.type": safeAction
-            }
-          },
-          run
-        );
+      if (span) {
+        await runWithContext(span.context, run);
       } else {
         await run();
       }
@@ -401,13 +413,30 @@ export class RealtimeHub {
         { unit: "s" }
       );
     } catch (error) {
-      otel?.recordHistogram(
-        "hexagonia.match.action.duration",
-        (performance.now() - start) / 1000,
-        { action: safeAction, outcome: "error" },
-        { unit: "s" }
-      );
+      if (isExpectedDomainRejection(error)) {
+        const descriptor = getErrorDescriptor(error);
+        span?.setAttribute("hexagonia.action.outcome", "rejected");
+        if (descriptor?.errorCode) {
+          span?.setAttribute("hexagonia.action.rejection_code", descriptor.errorCode);
+        }
+        otel?.recordHistogram(
+          "hexagonia.match.action.duration",
+          (performance.now() - start) / 1000,
+          { action: safeAction, outcome: "rejected" },
+          { unit: "s" }
+        );
+      } else {
+        span?.setStatus("ERROR", error instanceof Error ? error.message : String(error));
+        otel?.recordHistogram(
+          "hexagonia.match.action.duration",
+          (performance.now() - start) / 1000,
+          { action: safeAction, outcome: "error" },
+          { unit: "s" }
+        );
+      }
       throw error;
+    } finally {
+      span?.end();
     }
   }
 
