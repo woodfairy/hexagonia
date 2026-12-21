@@ -22,6 +22,8 @@ import {
   sanitizeRoomGameConfig
 } from "@hexagonia/shared";
 import { AppError } from "./errorDescriptors.js";
+import type { OtelInstance } from "./observability/otel.js";
+import { instrumentPgPool, type PgPoolInstrumentationHandle } from "./observability/pg.js";
 
 interface StoredUser extends AuthUser {
   email: string;
@@ -127,9 +129,14 @@ const ROOM_SELECT_COLUMNS = `
 
 export class Database {
   private readonly pool: Pool;
+  private readonly poolInstrumentation: PgPoolInstrumentationHandle;
 
-  constructor(connectionString: string) {
+  constructor(connectionString: string, otel?: OtelInstance | null) {
     this.pool = new Pool({ connectionString });
+    this.poolInstrumentation = instrumentPgPool(this.pool, {
+      poolName: "hexagonia",
+      ...(otel !== undefined ? { otel } : {})
+    });
   }
 
   async init(): Promise<void> {
@@ -137,7 +144,29 @@ export class Database {
     await this.pool.query(MIGRATION_SQL);
   }
 
+  async ping(timeoutMs = 2000): Promise<boolean> {
+    const boundedTimeoutMs = Math.max(50, timeoutMs);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const queryPromise = this.pool
+      .query("select 1 as ok")
+      .then(() => true)
+      .catch(() => false);
+    const timeoutPromise = new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => resolve(false), boundedTimeoutMs);
+      timer.unref?.();
+    });
+
+    try {
+      return await Promise.race([queryPromise, timeoutPromise]);
+    } finally {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+      }
+    }
+  }
+
   async close(): Promise<void> {
+    this.poolInstrumentation.dispose();
     await this.pool.end();
   }
 

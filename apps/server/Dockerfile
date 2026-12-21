@@ -32,6 +32,7 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
 FROM gcr.io/distroless/nodejs22-debian13:nonroot@sha256:985b7a195968208e02e7af9713e0941b395b71a0cc861f218991076a73a28533 AS runner
 ENV NODE_ENV="production"
 ENV PATH="/nodejs/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+ENV NODE_OPTIONS="--import /app/apps/server/dist/observability/register.mjs"
 WORKDIR /app
 COPY --from=prod-deps --chown=65532:65532 /app/node_modules ./node_modules
 COPY --from=prod-deps --chown=65532:65532 /app/apps/server/node_modules ./apps/server/node_modules

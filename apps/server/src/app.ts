@@ -1,5 +1,11 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
+import { performance } from "node:perf_hooks";
+import Fastify, {
+  type FastifyInstance,
+  type FastifyReply,
+  type FastifyRequest,
+  type FastifyServerOptions
+} from "fastify";
 import cookie from "@fastify/cookie";
 import cors from "@fastify/cors";
 import websocket from "@fastify/websocket";
@@ -39,6 +45,8 @@ import { z } from "zod";
 import type { AppConfig } from "./config.js";
 import { Database } from "./db.js";
 import { AppError, getErrorDescriptor, getZodErrorDescriptor, sendError } from "./errorDescriptors.js";
+import { pwnhubOtelFastifyPlugin } from "./observability/fastify.js";
+import { createPinoMixin, getOtel, initOtel, type OtelInstance } from "./observability/otel.js";
 import { RealtimeHub, type SocketContext } from "./realtime.js";
 import { RoomLifecycleService } from "./roomLifecycleService.js";
 import { clientMessageSchema, extractRawActionType } from "./wsSchemas.js";
@@ -169,16 +177,99 @@ const adminUpdateUserSchema = z
     message: "validation.user_update_required"
   });
 
-export async function createApp(config: AppConfig): Promise<FastifyInstance> {
-  const app = Fastify({ logger: true });
-  const db = new Database(config.DATABASE_URL);
+export interface CreateAppOptions {
+  otel?: OtelInstance;
+  trustInboundTraceparent?: boolean;
+  healthCheck?: () => Promise<boolean>;
+  healthCheckTimeoutMs?: number;
+  logger?: FastifyServerOptions["logger"];
+}
+
+export interface HealthRouteOptions {
+  checkDb: () => Promise<boolean>;
+  timeoutMs?: number;
+}
+
+export const CORS_ALLOWED_HEADERS = [
+  "Content-Type",
+  "Authorization",
+  "traceparent",
+  "tracestate",
+  "X-Request-Id"
+];
+
+export const CORS_EXPOSED_HEADERS = ["Server-Timing", "X-Trace-Id"];
+
+export function createFastifyLoggerOptions(): NonNullable<
+  Exclude<FastifyServerOptions["logger"], boolean>
+> {
+  return {
+    mixin: createPinoMixin(),
+    redact: ["req.headers.authorization", "req.headers.cookie"]
+  };
+}
+
+export function registerHealthRoutes(app: FastifyInstance, options: HealthRouteOptions): void {
+  const timeoutMs = Math.max(50, options.timeoutMs ?? 2000);
+  const handler = async (_request: FastifyRequest, reply: FastifyReply) => {
+    reply.header("Cache-Control", "no-store");
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const checkPromise = Promise.resolve()
+      .then(() => options.checkDb())
+      .then((ok) => Boolean(ok))
+      .catch(() => false);
+    const timeoutPromise = new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => resolve(false), timeoutMs);
+      timer.unref?.();
+    });
+
+    let dbOk = false;
+    try {
+      dbOk = await Promise.race([checkPromise, timeoutPromise]);
+    } finally {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+      }
+    }
+
+    if (!dbOk) {
+      return reply.code(503).send({ ok: false, dbOk: false });
+    }
+    return reply.code(200).send({ ok: true, dbOk: true });
+  };
+
+  app.get("/api/health", handler);
+  app.get("/api/ready", handler);
+}
+
+export async function createApp(
+  config: AppConfig,
+  options: CreateAppOptions = {}
+): Promise<FastifyInstance> {
+  const otel =
+    options.otel ??
+    getOtel() ??
+    initOtel({
+      serviceName: process.env.OTEL_SERVICE_NAME?.trim() || "hexagonia-server",
+      serviceVersion: process.env.OTEL_SERVICE_VERSION?.trim() || "0.1.0"
+    });
+  const app = Fastify({
+    logger: options.logger !== undefined ? options.logger : createFastifyLoggerOptions()
+  });
+
+  await app.register(pwnhubOtelFastifyPlugin, {
+    otel,
+    trustInboundTraceparent: options.trustInboundTraceparent ?? false
+  });
+
+  const db = new Database(config.DATABASE_URL, otel);
   await db.init();
   const cleanedUpRooms = await db.cleanupInactiveRooms();
   if (cleanedUpRooms > 0) {
     app.log.info({ cleanedUpRooms }, "inactive rooms cleaned up");
   }
   await ensureBootstrapAdmin(db, config);
-  const hub = new RealtimeHub(db, app.log);
+  const hub = new RealtimeHub(db, app.log, otel);
   const lifecycle = new RoomLifecycleService(db, hub);
   hub.setRoomLifecycleService(lifecycle);
   await resetLegacyMatches(db, lifecycle, app);
@@ -190,7 +281,9 @@ export async function createApp(config: AppConfig): Promise<FastifyInstance> {
 
   await app.register(cors, {
     origin: true,
-    credentials: true
+    credentials: true,
+    allowedHeaders: CORS_ALLOWED_HEADERS,
+    exposedHeaders: CORS_EXPOSED_HEADERS
   });
 
   await app.register(cookie, {
@@ -225,13 +318,18 @@ export async function createApp(config: AppConfig): Promise<FastifyInstance> {
     );
   });
 
-  app.get("/api/health", async () => ({ ok: true }));
+  const healthTimeoutMs = options.healthCheckTimeoutMs ?? 2000;
+  registerHealthRoutes(app, {
+    checkDb: options.healthCheck ?? (() => db.ping(healthTimeoutMs)),
+    timeoutMs: healthTimeoutMs
+  });
 
   app.post("/api/auth/register", async (request, reply) => {
     const body = registerSchema.parse(request.body);
     await verifyRegistrationRecaptcha({
       config,
       log: request.log,
+      otel,
       ...(body.recaptchaToken === undefined ? {} : { recaptchaToken: body.recaptchaToken }),
       remoteIp: request.ip
     });
@@ -914,6 +1012,7 @@ type RecaptchaVerificationResponse = {
 async function verifyRegistrationRecaptcha(input: {
   config: AppConfig;
   log: FastifyRequest["log"];
+  otel?: OtelInstance | null;
   recaptchaToken?: string;
   remoteIp?: string;
 }): Promise<void> {
@@ -934,6 +1033,15 @@ async function verifyRegistrationRecaptcha(input: {
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 5000);
+  const start = performance.now();
+  const recordOutcome = (outcome: "ok" | "rejected" | "error" | "fail_open") => {
+    input.otel?.recordHistogram(
+      "hexagonia.recaptcha.verify.duration",
+      (performance.now() - start) / 1000,
+      { outcome },
+      { unit: "s" }
+    );
+  };
 
   try {
     const payload = new URLSearchParams({
@@ -956,16 +1064,19 @@ async function verifyRegistrationRecaptcha(input: {
 
     if (!response.ok) {
       if (failOpen) {
+        recordOutcome("fail_open");
         input.log.warn({ statusCode: response.status }, "reCAPTCHA verification failed upstream; allowing registration");
         return;
       }
 
+      recordOutcome("error");
       throw new AppError(400, "auth.recaptcha_verification_failed");
     }
 
     const verification = (await response.json()) as RecaptchaVerificationResponse;
     if (!verification.success) {
       if (failOpen) {
+        recordOutcome("fail_open");
         input.log.warn(
           { errorCodes: verification["error-codes"] ?? [] },
           "reCAPTCHA verification was not successful; allowing registration"
@@ -973,14 +1084,23 @@ async function verifyRegistrationRecaptcha(input: {
         return;
       }
 
+      recordOutcome("rejected");
       throw new AppError(400, "auth.recaptcha_verification_failed");
     }
+
+    recordOutcome("ok");
   } catch (error) {
+    if (error instanceof AppError) {
+      throw error;
+    }
+
     if (failOpen) {
+      recordOutcome("fail_open");
       input.log.warn({ err: error }, "reCAPTCHA verification could not be completed; allowing registration");
       return;
     }
 
+    recordOutcome("error");
     throw error;
   } finally {
     clearTimeout(timeout);

@@ -1,3 +1,4 @@
+import { performance } from "node:perf_hooks";
 import type { FastifyBaseLogger } from "fastify";
 import {
   applyAction,
@@ -16,7 +17,52 @@ import type {
 } from "@hexagonia/shared";
 import { Database } from "./db.js";
 import { createErrorDescriptorError } from "./errorDescriptors.js";
+import { getOtel, type OtelInstance } from "./observability/otel.js";
 import type { RoomLifecycleService } from "./roomLifecycleService.js";
+
+const KNOWN_ACTION_TYPES: ReadonlySet<string> = new Set([
+  "place_initial_settlement",
+  "place_initial_road",
+  "discard_resources",
+  "roll_dice",
+  "build_road",
+  "build_ship",
+  "move_ship",
+  "build_settlement",
+  "build_city",
+  "buy_development_card",
+  "play_knight",
+  "play_road_building",
+  "place_free_road",
+  "finish_road_building",
+  "play_year_of_plenty",
+  "play_monopoly",
+  "move_robber",
+  "move_pirate",
+  "steal_on_seven",
+  "choose_gold_resource",
+  "scenario_setup_place_tile",
+  "scenario_setup_clear_tile",
+  "scenario_setup_place_token",
+  "scenario_setup_clear_token",
+  "scenario_setup_place_port",
+  "scenario_setup_clear_port",
+  "scenario_setup_set_ready",
+  "place_port_token",
+  "claim_wonder",
+  "build_wonder_level",
+  "attack_fortress",
+  "create_trade_offer",
+  "accept_trade_offer",
+  "decline_trade_offer",
+  "withdraw_trade_offer",
+  "maritime_trade",
+  "end_turn"
+]);
+
+function normalizeActionType(rawType: unknown): string {
+  return typeof rawType === "string" && KNOWN_ACTION_TYPES.has(rawType) ? rawType : "_OTHER";
+}
 
 export type RealtimeHubDatabase = Pick<
   Database,
@@ -50,11 +96,36 @@ export class RealtimeHub {
   private readonly pendingMatchEvictions = new Map<string, ReturnType<typeof setTimeout>>();
   private roomLifecycle: RoomLifecycleService | null = null;
   private disposed = false;
+  private readonly otelOverride: OtelInstance | null | undefined;
+  private unregisterMetricCollector: (() => void) | null = null;
 
   constructor(
     private readonly db: RealtimeHubDatabase,
-    private readonly logger: RealtimeHubLogger
-  ) {}
+    private readonly logger: RealtimeHubLogger,
+    otel?: OtelInstance | null
+  ) {
+    this.otelOverride = otel;
+    const activeOtel = this.getOtelInstance();
+    if (activeOtel) {
+      this.unregisterMetricCollector = activeOtel.registerMetricCollector(() => {
+        this.recordDomainGauges();
+      });
+      this.recordDomainGauges();
+    }
+  }
+
+  private getOtelInstance(): OtelInstance | null {
+    return this.otelOverride !== undefined ? this.otelOverride : getOtel();
+  }
+
+  private recordDomainGauges(): void {
+    const otel = this.getOtelInstance();
+    if (!otel) {
+      return;
+    }
+    otel.recordGauge("hexagonia.ws.connections", this.contexts.size, {}, "{connection}");
+    otel.recordGauge("hexagonia.matches.active", this.activeMatches.size, {}, "{match}");
+  }
 
   setRoomLifecycleService(roomLifecycle: RoomLifecycleService): void {
     this.roomLifecycle = roomLifecycle;
@@ -71,12 +142,15 @@ export class RealtimeHub {
     };
     if (!this.disposed) {
       this.contexts.add(context);
+      this.recordDomainGauges();
     }
     return context;
   }
 
   dispose(): void {
     this.disposed = true;
+    this.unregisterMetricCollector?.();
+    this.unregisterMetricCollector = null;
 
     for (const context of this.contexts) {
       context.matchSubscriptionToken += 1;
@@ -104,10 +178,12 @@ export class RealtimeHub {
     this.roomSubscribers.clear();
     this.matchSubscribers.clear();
     this.activeMatches.clear();
+    this.recordDomainGauges();
   }
 
   async unregisterConnection(context: SocketContext): Promise<void> {
     this.contexts.delete(context);
+    this.recordDomainGauges();
     context.matchSubscriptionToken += 1;
     context.pendingMatchId = null;
     if (this.disposed) {
@@ -198,6 +274,7 @@ export class RealtimeHub {
           return false;
         }
         this.activeMatches.set(matchId, connectedState);
+        this.recordDomainGauges();
 
         if (!this.contexts.has(context) || context.matchSubscriptionToken !== subscriptionToken) {
           if (!this.hasActiveMatchSubscription(matchId, context.user.id)) {
@@ -253,6 +330,7 @@ export class RealtimeHub {
         await this.db.saveMatchState(nextState);
       }
       this.activeMatches.set(state.matchId, nextState);
+      this.recordDomainGauges();
       this.broadcastMatchState(nextState);
     });
   }
@@ -274,27 +352,63 @@ export class RealtimeHub {
   }
 
   async applyMatchAction(userId: string, matchId: string, action: ActionIntent): Promise<void> {
-    await this.withMatchLock(matchId, async () => {
-      const state = await this.getMatchState(matchId);
-      if (!state.players.some((player) => player.id === userId)) {
-        throw createErrorDescriptorError("match.player_not_in_match");
+    const otel = this.getOtelInstance();
+    const safeAction = normalizeActionType(action?.type);
+    const start = performance.now();
+    const run = async (): Promise<void> => {
+      await this.withMatchLock(matchId, async () => {
+        const state = await this.getMatchState(matchId);
+        if (!state.players.some((player) => player.id === userId)) {
+          throw createErrorDescriptorError("match.player_not_in_match");
+        }
+
+        const previousEventCount = state.eventLog.length;
+        const nextState = applyAction(state, userId, action);
+        const newEvents = nextState.eventLog.slice(previousEventCount);
+
+        await this.db.saveMatchTransition(
+          nextState,
+          newEvents.map((event, index) => ({
+            seq: previousEventCount + index + 1,
+            event
+          }))
+        );
+
+        this.activeMatches.set(matchId, nextState);
+        this.recordDomainGauges();
+        this.broadcastMatchState(nextState, newEvents);
+      });
+    };
+
+    try {
+      if (otel) {
+        await otel.withSpan(
+          "hexagonia.match.action",
+          {
+            attributes: {
+              "hexagonia.action.type": safeAction
+            }
+          },
+          run
+        );
+      } else {
+        await run();
       }
-
-      const previousEventCount = state.eventLog.length;
-      const nextState = applyAction(state, userId, action);
-      const newEvents = nextState.eventLog.slice(previousEventCount);
-
-      await this.db.saveMatchTransition(
-        nextState,
-        newEvents.map((event, index) => ({
-          seq: previousEventCount + index + 1,
-          event
-        }))
+      otel?.recordHistogram(
+        "hexagonia.match.action.duration",
+        (performance.now() - start) / 1000,
+        { action: safeAction, outcome: "ok" },
+        { unit: "s" }
       );
-
-      this.activeMatches.set(matchId, nextState);
-      this.broadcastMatchState(nextState, newEvents);
-    });
+    } catch (error) {
+      otel?.recordHistogram(
+        "hexagonia.match.action.duration",
+        (performance.now() - start) / 1000,
+        { action: safeAction, outcome: "error" },
+        { unit: "s" }
+      );
+      throw error;
+    }
   }
 
   runWithMatchLock<T>(matchId: string, fn: () => Promise<T>): Promise<T> {
@@ -331,6 +445,7 @@ export class RealtimeHub {
     }
 
     this.activeMatches.delete(matchId);
+    this.recordDomainGauges();
   }
 
   private async unsubscribeRoom(context: SocketContext): Promise<void> {
@@ -419,6 +534,7 @@ export class RealtimeHub {
     }
 
     this.activeMatches.set(matchId, loaded);
+    this.recordDomainGauges();
     return loaded;
   }
 
@@ -743,6 +859,7 @@ export class RealtimeHub {
   }
 
   private async withMatchLock<T>(matchId: string, fn: () => Promise<T>): Promise<T> {
+    const waitStart = performance.now();
     const previous = this.matchLocks.get(matchId) ?? Promise.resolve();
     let release!: () => void;
     const current = new Promise<void>((resolve) => {
@@ -752,6 +869,12 @@ export class RealtimeHub {
     this.matchLocks.set(matchId, tail);
 
     await previous;
+    this.getOtelInstance()?.recordHistogram(
+      "hexagonia.match.lock.wait.duration",
+      (performance.now() - waitStart) / 1000,
+      {},
+      { unit: "s" }
+    );
     try {
       return await fn();
     } finally {

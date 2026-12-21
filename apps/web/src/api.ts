@@ -9,6 +9,7 @@ import type {
   UserRole
 } from "@hexagonia/shared";
 import { getRuntimeApiBaseUrl, getRuntimeWebSocketUrl } from "./runtimeConfig";
+import { tracedApiFetch } from "./observability/rum";
 
 function getDefaultApiBaseUrl(): string {
   if (typeof window === "undefined") {
@@ -35,7 +36,8 @@ export class ApiError extends Error {
   constructor(
     public readonly statusCode: number,
     public readonly errorCode: string,
-    public readonly errorParams?: ErrorDescriptor["errorParams"]
+    public readonly errorParams?: ErrorDescriptor["errorParams"],
+    public readonly traceId?: string | null
   ) {
     super(errorCode);
     this.name = "ApiError";
@@ -50,7 +52,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     headers.set("Content-Type", "application/json");
   }
 
-  const response = await fetch(`${API_BASE_URL}${path}`, {
+  const response = await tracedApiFetch(`${API_BASE_URL}${path}`, {
     credentials: "include",
     ...init,
     headers
@@ -73,7 +75,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       : ((await response.text().catch(() => "")) || "").replace(/\s+/g, " ").trim();
 
     if (payload?.errorCode) {
-      throw new ApiError(response.status, payload.errorCode, payload.errorParams);
+      throw new ApiError(response.status, payload.errorCode, payload.errorParams, response.traceId);
     }
 
     const fallbackMessage =
@@ -81,7 +83,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       payload?.message ??
       (fallbackText && fallbackText.length < 240 ? fallbackText : null) ??
       `${response.status} ${response.statusText || "Error"}`;
-    throw new ApiError(response.status, "generic.unknown", { message: fallbackMessage });
+    throw new ApiError(
+      response.status,
+      "generic.unknown",
+      { message: fallbackMessage },
+      response.traceId
+    );
   }
 
   return (await response.json()) as T;
