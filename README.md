@@ -91,7 +91,7 @@ Every non-docs pull request and push to `main`/`master` runs a mandatory `verify
 2. Full workspace TypeScript check (`pnpm -r run typecheck`)
 3. `@hexagonia/rules` Vitest suite
 4. `@hexagonia/server` unit tests
-5. `@hexagonia/server` PostgreSQL 16 integration tests (against a live `postgres:16-alpine` CI service)
+5. `@hexagonia/server` PostgreSQL 18 integration tests (against a live `postgres:18-alpine` CI service)
 6. `@hexagonia/web` Vitest unit tests
 
 Only after `verify` succeeds do the multi-arch (`linux/amd64` + `linux/arm64`) Docker image jobs build and publish:
