@@ -917,3 +917,172 @@ describe("OTel fail-open zero-config behavior", () => {
     await otel.shutdown();
   });
 });
+
+describe("Server span hygiene & monotonic OTLP metric timestamps", () => {
+  it("emits route-templated server spans, uses '<METHOD> /*' fallback without bare methods, and keeps nanosecond span duration > 0", async () => {
+    const mock = await startMockOtlpServer();
+    try {
+      const otel = initOtel({
+        endpoint: mock.endpoint,
+        serviceName: "hexabeta",
+        traceFlushIntervalMs: 0,
+        metricFlushIntervalMs: 0
+      });
+
+      const app = Fastify({ logger: false });
+      await app.register(pwnhubOtelFastifyPlugin, { otel, trustInboundTraceparent: false });
+      await app.register(cors, {
+        origin: true,
+        credentials: true,
+        allowedHeaders: CORS_ALLOWED_HEADERS,
+        exposedHeaders: CORS_EXPOSED_HEADERS
+      });
+
+      app.get("/api/auth/me", async (_req, reply) => reply.code(401).send({ ok: false }));
+      app.get("/api/boom", async () => {
+        throw new Error("boom-500");
+      });
+
+      const okAuth = await app.inject({ method: "GET", url: "/api/auth/me" });
+      assert.equal(okAuth.statusCode, 401);
+
+      const notFound = await app.inject({
+        method: "GET",
+        url: "/api/unknown/550e8400-e29b-41d4-a716-446655440000"
+      });
+      assert.equal(notFound.statusCode, 404);
+
+      const preflight = await app.inject({
+        method: "OPTIONS",
+        url: "/api/auth/me",
+        headers: {
+          origin: "https://hexabeta.pwnhub.me",
+          "access-control-request-method": "GET"
+        }
+      });
+      assert.equal(preflight.statusCode, 204);
+
+      const boom = await app.inject({ method: "GET", url: "/api/boom" });
+      assert.equal(boom.statusCode, 500);
+
+      await app.close();
+      await otel.shutdown();
+
+      const spans = extractSpans(mock.received);
+      const authSpan = spans.find((s) => s.name === "GET /api/auth/me");
+      assert.ok(authSpan, "Expected GET /api/auth/me server span");
+      assert.equal(authSpan.kind, 2);
+      assert.ok(
+        BigInt(String(authSpan.endTimeUnixNano)) > BigInt(String(authSpan.startTimeUnixNano)),
+        "Sub-ms server spans must have strictly positive nanosecond duration"
+      );
+
+      const fallback404 = spans.find((s) => s.name === "GET /*");
+      assert.ok(fallback404, "Unmatched 404 must emit 'GET /*' rather than bare 'GET'");
+      assert.equal(fallback404.kind, 2);
+      const fallbackAttrs = fallback404.attributes as Array<{
+        key: string;
+        value: { stringValue?: string };
+      }>;
+      assert.equal(
+        fallbackAttrs.find((a) => a.key === "url.path")?.value.stringValue,
+        "/api/unknown/:id",
+        "Unmatched url.path must sanitize dynamic UUID segments"
+      );
+
+      const preflightSpan = spans.find((s) => s.name === "OPTIONS /*");
+      assert.ok(preflightSpan, "CORS preflight must emit 'OPTIONS /*' rather than bare 'OPTIONS'");
+      assert.equal(preflightSpan.kind, 2);
+
+      assert.equal(
+        spans.some((s) => s.name === "GET" || s.name === "OPTIONS" || s.name === "HEAD"),
+        false,
+        "Bare HTTP method span names must never be emitted"
+      );
+
+      const boomSpan = spans.find((s) => s.name === "GET /api/boom");
+      assert.ok(boomSpan, "Expected GET /api/boom server span");
+      assert.equal((boomSpan.status as { code?: number })?.code, 2);
+      assert.equal((boomSpan.status as { message?: string })?.message, "boom-500");
+    } finally {
+      await mock.close();
+    }
+  });
+
+  it("refreshes cumulative metric timeUnixNano monotonically across flushes and preserves dirty gauges on export failure", async () => {
+    const exported: Array<Record<string, unknown>> = [];
+    let failExport = true;
+    const fetchImpl: typeof fetch = async (_url, init) => {
+      if (failExport) {
+        return new Response("unavailable", { status: 503 });
+      }
+      const raw = Buffer.from(init?.body as Uint8Array);
+      exported.push(JSON.parse(gunzipSync(raw).toString("utf8")) as Record<string, unknown>);
+      return new Response("{}", { status: 200 });
+    };
+
+    const otel = initOtel({
+      endpoint: "http://127.0.0.1:4319",
+      serviceName: "hexabeta",
+      traceFlushIntervalMs: 0,
+      metricFlushIntervalMs: 0,
+      fetchImpl
+    });
+
+    otel.recordGauge("startup.once", 1, { phase: "boot" }, "1");
+    otel.addCounter("db.client.operation.errors", 1, { "db.operation.name": "SELECT" }, "{error}");
+    otel.recordHistogram("http.server.request.duration", 0.012, { "http.route": "/api/auth/me" });
+
+    // Failed flush must retain dirty flag on one-shot gauge
+    await otel.flushMetrics();
+    assert.equal(exported.length, 0);
+
+    // Succeeding flush #1 exports startup.once + cumulative series
+    failExport = false;
+    await otel.flushMetrics();
+    assert.equal(exported.length, 1);
+
+    // Succeeding flush #2 omits clean one-shot gauge and advances cumulative timeUnixNano monotonically
+    await otel.flushMetrics();
+    assert.equal(exported.length, 2);
+
+    const metricsOf = (payload: Record<string, unknown>) => {
+      const rm = (payload.resourceMetrics as Array<Record<string, unknown>>)[0]!;
+      const sm = (rm.scopeMetrics as Array<Record<string, unknown>>)[0]!;
+      return new Map(
+        (sm.metrics as Array<Record<string, unknown>>).map((m) => [String(m.name), m])
+      );
+    };
+
+    const m1 = metricsOf(exported[0]!);
+    const m2 = metricsOf(exported[1]!);
+    assert.equal(m1.has("startup.once"), true, "Failed flush must retry one-shot gauge");
+    assert.equal(m2.has("startup.once"), false, "Clean one-shot gauge must not re-export stale point");
+
+    const h1 = (m1.get("http.server.request.duration")?.histogram as {
+      dataPoints: Array<{ startTimeUnixNano: string; timeUnixNano: string }>;
+    }).dataPoints[0]!;
+    const h2 = (m2.get("http.server.request.duration")?.histogram as {
+      dataPoints: Array<{ startTimeUnixNano: string; timeUnixNano: string }>;
+    }).dataPoints[0]!;
+    assert.equal(h1.startTimeUnixNano, h2.startTimeUnixNano);
+    assert.ok(
+      BigInt(h2.timeUnixNano) > BigInt(h1.timeUnixNano),
+      "Consecutive metric flushes must advance cumulative histogram timeUnixNano"
+    );
+
+    const c1 = (m1.get("db.client.operation.errors")?.sum as {
+      dataPoints: Array<{ startTimeUnixNano: string; timeUnixNano: string }>;
+    }).dataPoints[0]!;
+    const c2 = (m2.get("db.client.operation.errors")?.sum as {
+      dataPoints: Array<{ startTimeUnixNano: string; timeUnixNano: string }>;
+    }).dataPoints[0]!;
+    assert.equal(c1.startTimeUnixNano, c2.startTimeUnixNano);
+    assert.ok(
+      BigInt(c2.timeUnixNano) > BigInt(c1.timeUnixNano),
+      "Consecutive metric flushes must advance cumulative counter timeUnixNano"
+    );
+
+    await otel.shutdown();
+  });
+});

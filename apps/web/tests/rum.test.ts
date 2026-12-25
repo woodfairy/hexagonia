@@ -9,6 +9,7 @@ import {
   parseServerTimingTraceId,
   redactPii,
   resetHexagoniaRumForTest,
+  resolveHexagoniaRumApp,
   type RumDocumentLike,
   type RumNavigatorLike,
   type RumPerformanceObserverEntry,
@@ -126,13 +127,15 @@ describe("@pwnhub/rum browser observability", () => {
     ).toBe("/users/:id/invite/:id/settings");
 
     const sample =
-      "Request https://hexagonia.pwnhub.me/api/rooms?token=topsecret failed for captain@example.com with Bearer abc.def.ghi and eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig12345 and sk_live_1234567890abcdef";
+      "Request https://hexagonia.pwnhub.me/api/rooms?token=topsecret failed for captain@example.com with Bearer abc.def.ghi and eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig12345 and sk_live_1234567890abcdef and mrn_secret123456 and tide_token987654";
     const cleaned = redactPii(sample);
     expect(cleaned).not.toContain("topsecret");
     expect(cleaned).not.toContain("captain@example.com");
     expect(cleaned).not.toContain("abc.def.ghi");
     expect(cleaned).not.toContain("eyJhbGciOiJIUzI1NiJ9");
     expect(cleaned).not.toContain("sk_live_1234567890abcdef");
+    expect(cleaned).not.toContain("mrn_secret123456");
+    expect(cleaned).not.toContain("tide_token987654");
   });
 
   it("propagates W3C traceparent strictly to same-origin /api/* and correlates Server-Timing / X-Trace-Id", async () => {
@@ -243,10 +246,16 @@ describe("@pwnhub/rum browser observability", () => {
     expect(env.beacons).toHaveLength(3);
     const err1 = await env.readBeaconJson(1);
     expect(err1.url).toBe("/_rum/v1/errors");
+    expect(err1.body.kind).toBe("error");
     expect(String(err1.body.message)).not.toContain("bob@example.com");
     expect(String(err1.body.message)).not.toContain("?secret=");
     expect(String(err1.body.stack)).not.toContain("tok=xyz");
     expect(err1.body.trace_id).toBe("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+
+    const err2 = await env.readBeaconJson(2);
+    expect(err2.url).toBe("/_rum/v1/errors");
+    expect(err2.body.kind).toBe("unhandledrejection");
+    expect(String(err2.body.message)).not.toContain("secret-jwt-token");
 
     rum.destroy();
     expect(env.observers.every((o) => o.disconnected)).toBe(true);
@@ -261,6 +270,37 @@ describe("@pwnhub/rum browser observability", () => {
     });
     expect(fallbackRum.recordError(new Error("silent 404 test"))).toBe(true);
     fallbackRum.destroy();
+  });
+
+  it("resolves hexabeta-web on hexabeta.* origins and hexagonia-web on hexagonia.* origins", async () => {
+    expect(
+      resolveHexagoniaRumApp({ location: { origin: "https://hexabeta.pwnhub.me", hostname: "hexabeta.pwnhub.me" } })
+    ).toBe("hexabeta-web");
+    expect(
+      resolveHexagoniaRumApp({ location: { origin: "https://hexagonia.pwnhub.me", hostname: "hexagonia.pwnhub.me" } })
+    ).toBe("hexagonia-web");
+    expect(
+      resolveHexagoniaRumApp(
+        { location: { origin: "https://hexabeta.pwnhub.me" } },
+        { VITE_RUM_APP: "custom-app" }
+      )
+    ).toBe("custom-app");
+
+    resetHexagoniaRumForTest();
+    const env = createMockBrowser("/");
+    env.win.location = { origin: "https://hexabeta.pwnhub.me", hostname: "hexabeta.pwnhub.me", pathname: "/" };
+    const rum = initHexagoniaRum({
+      window: env.win,
+      document: env.doc,
+      navigator: env.nav,
+      PerformanceObserver: env.MockPerformanceObserver
+    });
+    expect(rum).not.toBeNull();
+    rum!.recordError(new Error("beta error"));
+    const beacon = await env.readBeaconJson(0);
+    expect(beacon.url).toBe("/_rum/v1/errors");
+    expect(beacon.body.app).toBe("hexabeta-web");
+    resetHexagoniaRumForTest();
   });
 });
 

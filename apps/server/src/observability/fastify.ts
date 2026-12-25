@@ -62,12 +62,33 @@ function readTracestate(
   return trimmed;
 }
 
+const UUID_SEG_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const NUM_OR_HEX_SEG_RE = /^(?:\d+|[0-9a-f]{16,})$/i;
+
+/**
+ * Sanitize an unmatched path so scanner/secret URL segments never pollute span attributes.
+ */
+function sanitizePathForSpan(rawPath: string): string {
+  const clean = String(rawPath || "/").split(/[?#]/)[0] ?? "/";
+  const normalized =
+    clean
+      .split("/")
+      .map((seg) =>
+        seg.includes("@") || seg.length > 24 || UUID_SEG_RE.test(seg) || NUM_OR_HEX_SEG_RE.test(seg)
+          ? ":id"
+          : seg
+      )
+      .join("/") || "/";
+  return normalized.slice(0, 128);
+}
+
 /**
  * Resolve a Fastify route template cleanly without falling back to raw high-cardinality URLs.
  */
 function resolveFastifyRoute(request: DecoratedRequest): string | undefined {
   const route = request?.routeOptions?.url ?? request?.routerPath;
-  return typeof route === "string" && route.length > 0 ? route : undefined;
+  if (typeof route !== "string" || route.length === 0) return undefined;
+  return route === "*" ? "/*" : route;
 }
 
 function isWebSocketUpgrade(
@@ -102,6 +123,7 @@ export async function pwnhubOtelFastifyPlugin(
     if (route && !meta.route) {
       meta.span.setName(`${meta.method} ${route}`);
       meta.span.setAttribute("http.route", route);
+      meta.span.setAttribute("url.path", route);
     }
 
     if (aborted) {
@@ -161,14 +183,14 @@ export async function pwnhubOtelFastifyPlugin(
       }
     }
 
-    const spanName = route ? `${method} ${route}` : method;
+    const spanName = route ? `${method} ${route}` : `${method} /*`;
     const span = otel.startSpan(spanName, {
       kind: 2,
       parent,
       attributes: {
         "http.request.method": method,
         ...(route ? { "http.route": route } : {}),
-        "url.path": urlPath,
+        "url.path": route ?? sanitizePathForSpan(urlPath),
         ...(cfRay ? { "cloudflare.ray_id": cfRay } : {}),
         ...(requestId ? { "http.request.header.x_request_id": requestId } : {})
       }
@@ -210,9 +232,23 @@ export async function pwnhubOtelFastifyPlugin(
     done();
   });
 
-  fastify.addHook("onError", (request: FastifyRequest, _reply: FastifyReply, _error, done) => {
+  fastify.addHook("onError", (request: FastifyRequest, reply: FastifyReply, error, done) => {
     const meta = (request as DecoratedRequest)[REQ_META];
     if (meta) {
+      const errStatus =
+        typeof (error as { statusCode?: unknown })?.statusCode === "number"
+          ? (error as { statusCode: number }).statusCode
+          : undefined;
+      const replyStatus = Number(reply.statusCode ?? 0);
+      const statusCode = errStatus ?? (replyStatus >= 400 ? replyStatus : 500);
+      if (statusCode >= 500) {
+        const errName = error instanceof Error && error.name ? error.name.slice(0, 64) : "Error";
+        meta.span.setAttribute("error.type", errName);
+        meta.span.setStatus(
+          "ERROR",
+          error instanceof Error ? error.message.slice(0, 256) : "request error"
+        );
+      }
       runWithContext(meta.span.context, () => done());
       return;
     }

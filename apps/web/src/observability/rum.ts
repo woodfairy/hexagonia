@@ -7,11 +7,11 @@ const MIXED_ALNUM_SEG = /^(?=.*[a-z])(?=.*\d)[a-z0-9_-]{8,}$/i;
 const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
 const BEARER_RE = /\bBearer\s+[A-Za-z0-9._~+/=-]+/gi;
 const JWT_RE = /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g;
-const TOKEN_RE = /\b(?:sk|pk|tok|pat|ghp|glpat)_[A-Za-z0-9_-]{8,}\b/gi;
+const TOKEN_RE = /\b(?:mrns|mrnw|mrn|tide|sk|pk|tok|pat|ghp|glpat)_[A-Za-z0-9_-]{6,}\b/gi;
 const QUERY_RE = /\?[^\s)'"`<>]+/g;
 
 export interface RumWindowLike {
-  location?: { origin?: string; pathname?: string };
+  location?: { origin?: string; pathname?: string; hostname?: string };
   addEventListener?: (event: string, listener: (ev: unknown) => void) => void;
   removeEventListener?: (event: string, listener: (ev: unknown) => void) => void;
 }
@@ -70,9 +70,14 @@ export interface TracedResponse extends Response {
   };
 }
 
+export type RumErrorKind = "error" | "unhandledrejection";
+
 export interface RumHandle {
   tracedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<TracedResponse>;
-  recordError(err: unknown, extra?: { traceId?: string; route?: string }): boolean;
+  recordError(
+    err: unknown,
+    extra?: { traceId?: string; route?: string; kind?: RumErrorKind }
+  ): boolean;
   flushVitals(): boolean;
   getLastTraceId(): string | null;
   setRouteResolver(fn: (pathname: string) => string): void;
@@ -281,10 +286,15 @@ export function initRum(config: RumConfig = {}): RumHandle {
     });
   }
 
-  function recordError(err: unknown, extra: { traceId?: string; route?: string } = {}): boolean {
+  function recordError(
+    err: unknown,
+    extra: { traceId?: string; route?: string; kind?: RumErrorKind } = {}
+  ): boolean {
     if (destroyed || errorCount >= maxErrors) return false;
     const errObj = err && typeof err === "object" ? (err as Record<string, unknown>) : null;
     const name = String(errObj?.name || "Error").slice(0, 64);
+    const kind: RumErrorKind =
+      extra.kind ?? (name.toLowerCase() === "unhandledrejection" ? "unhandledrejection" : "error");
     const message = redactPii(errObj?.message ?? err ?? "Unknown error").slice(0, 300);
     const stack =
       typeof errObj?.stack === "string"
@@ -293,7 +303,7 @@ export function initRum(config: RumConfig = {}): RumHandle {
     const errTraceId = typeof errObj?.traceId === "string" ? errObj.traceId : undefined;
     const traceId = extra.traceId ?? errTraceId ?? lastTraceId ?? undefined;
     const route = String(extra.route ?? currentRoute()).slice(0, 256);
-    const fp = `${name}|${message}|${route}`;
+    const fp = `${kind}|${name}|${message}|${route}`;
     if (seenErrors.has(fp)) return false;
     seenErrors.add(fp);
     errorCount += 1;
@@ -301,6 +311,7 @@ export function initRum(config: RumConfig = {}): RumHandle {
       app,
       release,
       route,
+      kind,
       name,
       message,
       ...(stack ? { stack } : {}),
@@ -316,14 +327,17 @@ export function initRum(config: RumConfig = {}): RumHandle {
   };
   const onErr = (ev: unknown): void => {
     const e = ev && typeof ev === "object" ? (ev as { error?: unknown; message?: unknown }) : {};
-    recordError(e.error ?? { name: "Error", message: String(e.message || "Script error") });
+    recordError(e.error ?? { name: "Error", message: String(e.message || "Script error") }, {
+      kind: "error"
+    });
   };
   const onRej = (ev: unknown): void => {
     const e = ev && typeof ev === "object" ? (ev as { reason?: unknown }) : {};
     recordError(
       e.reason instanceof Error
         ? e.reason
-        : { name: "UnhandledRejection", message: String(e.reason ?? "Rejected") }
+        : { name: "UnhandledRejection", message: String(e.reason ?? "Rejected") },
+      { kind: "unhandledrejection" }
     );
   };
 
@@ -410,6 +424,26 @@ function isTestEnvironment(): boolean {
   return false;
 }
 
+export function resolveHexagoniaRumApp(
+  win?: RumWindowLike,
+  env?: Record<string, unknown>
+): string {
+  const envApp = typeof env?.VITE_RUM_APP === "string" ? env.VITE_RUM_APP.trim() : "";
+  if (envApp) return envApp;
+  let host = (win?.location?.hostname ?? "").trim().toLowerCase();
+  if (!host && win?.location?.origin) {
+    try {
+      host = new URL(win.location.origin).hostname.toLowerCase();
+    } catch {
+      host = "";
+    }
+  }
+  if (host === "hexabeta" || host.startsWith("hexabeta.")) {
+    return "hexabeta-web";
+  }
+  return "hexagonia-web";
+}
+
 export function initHexagoniaRum(config: RumConfig = {}): RumHandle | null {
   if (activeHexagoniaRum) {
     return activeHexagoniaRum;
@@ -427,9 +461,14 @@ export function initHexagoniaRum(config: RumConfig = {}): RumHandle | null {
     (typeof env.VITE_APP_RELEASE === "string" && env.VITE_APP_RELEASE.trim()
       ? env.VITE_APP_RELEASE.trim()
       : "dev");
+  const effectiveWin =
+    config.window ??
+    (typeof globalThis.window !== "undefined"
+      ? (globalThis.window as unknown as RumWindowLike)
+      : undefined);
 
   activeHexagoniaRum = initRum({
-    app: "hexagonia-web",
+    app: resolveHexagoniaRumApp(effectiveWin, env),
     release,
     apiPrefix: "/api/",
     ...config

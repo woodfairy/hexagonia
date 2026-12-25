@@ -293,8 +293,14 @@ function appendSignalPath(base: string, signalPath: string): string {
   return trimmed.endsWith(signalPath) ? trimmed : `${trimmed}${signalPath}`;
 }
 
+const EPOCH_BASE_NS = BigInt(Date.now()) * 1_000_000n;
+const HR_BASE_NS = process.hrtime.bigint();
+let lastHrTimeNs = 0n;
+
 function hrTimeUnixNano(): string {
-  return (BigInt(Date.now()) * 1_000_000n).toString();
+  const now = EPOCH_BASE_NS + (process.hrtime.bigint() - HR_BASE_NS);
+  lastHrTimeNs = now > lastHrTimeNs ? now : lastHrTimeNs + 1n;
+  return lastHrTimeNs.toString();
 }
 
 type OtlpValue = { boolValue: boolean } | { intValue: string } | { doubleValue: number } | { stringValue: string };
@@ -336,6 +342,7 @@ interface GaugeEntry {
   attrs: Attributes;
   value: number;
   timeUnixNano: string;
+  dirty: boolean;
 }
 
 interface CounterEntry {
@@ -466,7 +473,8 @@ export function initOtel(options: OtelInitOptions = {}): OtelInstance {
       unit,
       attrs: finalAttrs,
       value: Number(value),
-      timeUnixNano: hrTimeUnixNano()
+      timeUnixNano: hrTimeUnixNano(),
+      dirty: true
     });
   }
 
@@ -604,8 +612,13 @@ export function initOtel(options: OtelInitOptions = {}): OtelInstance {
     }
   }
 
-  function buildMetricsPayload(): Record<string, unknown> {
+  function buildMetricsPayload(): {
+    payload: Record<string, unknown>;
+    sentGauges: Array<[string, GaugeEntry]>;
+  } {
     collectRuntimeMetrics();
+    const flushTs = hrTimeUnixNano();
+    const sentGauges: Array<[string, GaugeEntry]> = [];
     const byKey = new Map<string, Record<string, unknown>>();
     const ensureMetric = <T extends Record<string, unknown>>(
       name: string,
@@ -622,7 +635,10 @@ export function initOtel(options: OtelInitOptions = {}): OtelInstance {
       return m;
     };
 
-    for (const g of gauges.values()) {
+    for (const [key, g] of gauges.entries()) {
+      if (!g.dirty) continue;
+      g.dirty = false;
+      sentGauges.push([key, g]);
       const m = ensureMetric(g.name, g.unit, "gauge", { dataPoints: [] as unknown[] });
       (m.gauge as { dataPoints: unknown[] }).dataPoints.push({
         attributes: toOtlpAttributes(g.attrs),
@@ -640,7 +656,7 @@ export function initOtel(options: OtelInitOptions = {}): OtelInstance {
       (m.sum as { dataPoints: unknown[] }).dataPoints.push({
         attributes: toOtlpAttributes(c.attrs),
         startTimeUnixNano: c.startTimeUnixNano,
-        timeUnixNano: c.timeUnixNano,
+        timeUnixNano: flushTs,
         asDouble: c.value
       });
     }
@@ -654,7 +670,7 @@ export function initOtel(options: OtelInitOptions = {}): OtelInstance {
       (m.sum as { dataPoints: unknown[] }).dataPoints.push({
         attributes: toOtlpAttributes(c.attrs),
         startTimeUnixNano: c.startTimeUnixNano,
-        timeUnixNano: c.timeUnixNano,
+        timeUnixNano: flushTs,
         asInt: String(Math.trunc(c.value))
       });
     }
@@ -667,7 +683,7 @@ export function initOtel(options: OtelInitOptions = {}): OtelInstance {
       (m.histogram as { dataPoints: unknown[] }).dataPoints.push({
         attributes: toOtlpAttributes(h.attrs),
         startTimeUnixNano: h.startTimeUnixNano,
-        timeUnixNano: h.timeUnixNano,
+        timeUnixNano: flushTs,
         count: String(h.count),
         sum: h.sum,
         min: h.min,
@@ -678,17 +694,20 @@ export function initOtel(options: OtelInitOptions = {}): OtelInstance {
     }
 
     return {
-      resourceMetrics: [
-        {
-          resource: otlpResource,
-          scopeMetrics: [{ scope, metrics: [...byKey.values()] }]
-        }
-      ]
+      payload: {
+        resourceMetrics: [
+          {
+            resource: otlpResource,
+            scopeMetrics: [{ scope, metrics: [...byKey.values()] }]
+          }
+        ]
+      },
+      sentGauges
     };
   }
 
-  async function postOtlp(url: string | null, payload: Record<string, unknown>): Promise<void> {
-    if (!url || !fetchImpl) return;
+  async function postOtlp(url: string | null, payload: Record<string, unknown>): Promise<boolean> {
+    if (!url || !fetchImpl) return false;
     const jsonBytes = Buffer.from(JSON.stringify(payload), "utf8");
     const reqHeaders: Record<string, string> = {
       ...headers,
@@ -709,9 +728,12 @@ export function initOtel(options: OtelInitOptions = {}): OtelInstance {
         body: new Uint8Array(body),
         signal: ac.signal
       });
+      const ok = Boolean(res?.ok ?? (res && res.status >= 200 && res.status < 300));
       await res?.body?.cancel?.().catch(() => undefined);
+      return ok;
     } catch {
       // Fail-open: never crash service traffic on telemetry collector issues.
+      return false;
     } finally {
       clearTimeout(timer);
     }
@@ -756,9 +778,11 @@ export function initOtel(options: OtelInitOptions = {}): OtelInstance {
       addLink(link: SpanLink) {
         if (link?.traceId && link?.spanId) links.push(link);
       },
-      setStatus(code, message = "") {
+      setStatus(code, message) {
         statusCode = code === "ERROR" || code === 2 ? 2 : code === "OK" || code === 1 ? 1 : 0;
-        statusMessage = message;
+        if (message !== undefined && (message !== "" || statusCode !== 2)) {
+          statusMessage = message;
+        }
       },
       end() {
         if (ended) return;
@@ -830,19 +854,31 @@ export function initOtel(options: OtelInitOptions = {}): OtelInstance {
           scopeSpans: [{ scope, spans: batch }]
         }
       ]
-    }).finally(() => {
-      tracesInflight = null;
-    });
+    })
+      .then(() => undefined)
+      .finally(() => {
+        tracesInflight = null;
+      });
     return tracesInflight;
   }
 
   function flushMetrics(): Promise<void> {
     if (!metricsEndpoint) return Promise.resolve();
     if (metricsInflight) return metricsInflight;
-    const payload = buildMetricsPayload();
-    metricsInflight = postOtlp(metricsEndpoint, payload).finally(() => {
-      metricsInflight = null;
-    });
+    const { payload, sentGauges } = buildMetricsPayload();
+    metricsInflight = postOtlp(metricsEndpoint, payload)
+      .then((ok) => {
+        if (!ok) {
+          for (const [key, entry] of sentGauges) {
+            if (gauges.get(key) === entry) {
+              entry.dirty = true;
+            }
+          }
+        }
+      })
+      .finally(() => {
+        metricsInflight = null;
+      });
     return metricsInflight;
   }
 
