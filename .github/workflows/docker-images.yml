@@ -143,7 +143,7 @@ jobs:
       contents: read
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:18-alpine
         env:
           POSTGRES_DB: hexagonia_test
           POSTGRES_USER: hexagonia
@@ -203,7 +203,7 @@ jobs:
         shell: bash
         run: pnpm --filter @hexagonia/server run test:unit
 
-      - name: Run server PostgreSQL 16 integration tests
+      - name: Run server PostgreSQL 18 integration tests
         shell: bash
         env:
           DATABASE_URL: postgres://hexagonia:hexagonia_ci_password@127.0.0.1:5432/hexagonia_test
