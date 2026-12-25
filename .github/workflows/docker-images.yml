@@ -406,8 +406,8 @@ jobs:
           file: ${{ runner.temp }}/pruned/web/Dockerfile
           target: runner
           platforms: linux/amd64
-          cache-from: type=gha,scope=hexagonia-linux-amd64
-          cache-to: type=gha,mode=max,scope=hexagonia-linux-amd64
+          cache-from: type=gha,scope=hexagonia-web-linux-amd64
+          cache-to: type=gha,mode=max,scope=hexagonia-web-linux-amd64
           outputs: ${{ github.event_name != 'pull_request' && format('type=image,name=ghcr.io/{0}/hexagonia-web,push-by-digest=true,name-canonical=true,push=true', github.repository_owner) || 'type=cacheonly' }}
 
       - name: Record pushed digests
@@ -470,8 +470,8 @@ jobs:
           file: ${{ runner.temp }}/pruned/server/Dockerfile
           target: runner
           platforms: linux/amd64
-          cache-from: type=gha,scope=hexagonia-linux-amd64
-          cache-to: type=gha,mode=max,scope=hexagonia-linux-amd64
+          cache-from: type=gha,scope=hexagonia-server-linux-amd64
+          cache-to: type=gha,mode=max,scope=hexagonia-server-linux-amd64
           outputs: ${{ github.event_name != 'pull_request' && format('type=image,name=ghcr.io/{0}/hexagonia-server,push-by-digest=true,name-canonical=true,push=true', github.repository_owner) || 'type=cacheonly' }}
 
       - name: Record pushed digests
@@ -540,8 +540,8 @@ jobs:
           file: ${{ runner.temp }}/pruned/web/Dockerfile
           target: runner
           platforms: linux/arm64
-          cache-from: type=gha,scope=hexagonia-linux-arm64
-          cache-to: type=gha,mode=max,scope=hexagonia-linux-arm64
+          cache-from: type=gha,scope=hexagonia-web-linux-arm64
+          cache-to: type=gha,mode=max,scope=hexagonia-web-linux-arm64
           outputs: ${{ github.event_name != 'pull_request' && format('type=image,name=ghcr.io/{0}/hexagonia-web,push-by-digest=true,name-canonical=true,push=true', github.repository_owner) || 'type=cacheonly' }}
 
       - name: Record pushed digests
@@ -610,8 +610,8 @@ jobs:
           file: ${{ runner.temp }}/pruned/server/Dockerfile
           target: runner
           platforms: linux/arm64
-          cache-from: type=gha,scope=hexagonia-linux-arm64
-          cache-to: type=gha,mode=max,scope=hexagonia-linux-arm64
+          cache-from: type=gha,scope=hexagonia-server-linux-arm64
+          cache-to: type=gha,mode=max,scope=hexagonia-server-linux-arm64
           outputs: ${{ github.event_name != 'pull_request' && format('type=image,name=ghcr.io/{0}/hexagonia-server,push-by-digest=true,name-canonical=true,push=true', github.repository_owner) || 'type=cacheonly' }}
 
       - name: Record pushed digests
